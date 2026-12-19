@@ -9,15 +9,15 @@ Source spec: [docs/PRD.md](../docs/PRD.md)
 
 ## Task 1: Scaffold Python package configuration
 
-**Description:** Set up the minimal `src/`-layout Python package, dependency files, git hygiene files, and an initial package import smoke test so local `uv` + `pytest` workflows work cleanly on CPU.
+**Description:** Set up the `src/`-layout Python package in `pyproject.toml` (single source of truth for core, dev, and `colab` optional dependencies), `uv.lock`, git hygiene files, and an initial package import smoke test so local `uv` + `pytest` workflows work cleanly on CPU.
 
 **Acceptance criteria:**
 - [ ] `pyproject.toml` configures `copywrite` under `src/` layout for Python `>=3.10`.
-- [ ] `requirements-core.txt` (CPU + `pytest`) and `requirements-colab.txt` (GPU + Gradio + DiffusionPen deps) match `docs/PRD.md` Section 2.
+- [ ] `pyproject.toml` defines `[project.dependencies]` (core CPU deps), `[dependency-groups]` `dev` (`pytest`), and `[project.optional-dependencies]` `colab` (GPU + Gradio + DiffusionPen deps, without pinning `torch`) matching `docs/PRD.md` Section 2, with `uv.lock` generated.
 - [ ] `.gitignore` excludes `.venv/`, weights (`*.pt`, `*.pth`, `*.ckpt`), samples, and outputs; `.gitattributes` enforces LF line endings.
 
 **Verification:**
-- [ ] Environment installs cleanly: `uv venv && uv pip install -e . -r requirements-core.txt`
+- [ ] Environment installs cleanly: `uv sync`
 - [ ] Tests pass: `uv run pytest -v`
 - [ ] Manual check: `uv run python -c "import copywrite"` succeeds with exit code 0 on CPU.
 
@@ -25,13 +25,12 @@ Source spec: [docs/PRD.md](../docs/PRD.md)
 
 **Files likely touched:**
 - `pyproject.toml`
-- `requirements-core.txt`
-- `requirements-colab.txt`
+- `uv.lock`
 - `.gitignore`
 - `.gitattributes`
 - `src/copywrite/__init__.py`
 
-**Estimated scope:** Medium (6 small config/init files)
+**Estimated scope:** Medium (5 small config/init files)
 
 ---
 
@@ -307,7 +306,7 @@ Source spec: [docs/PRD.md](../docs/PRD.md)
 **Description:** Build `notebooks/copywrite_demo.ipynb` so a fresh Colab Pro GPU runtime can install `copywrite`, clone `koninik/DiffusionPen`, load checkpoints, and launch a Gradio UI (photo upload, goal text, `remove_lines` toggle, debug panel toggle, `seed`, `num_steps`, and PNG download).
 
 **Acceptance criteria:**
-- [ ] Notebook installs deps via `uv pip install --system -e . -r requirements-colab.txt` and clones `koninik/DiffusionPen` without hardcoded local paths or required secrets.
+- [ ] Notebook installs deps via `!pip install -q -e ".[colab]"` and clones `koninik/DiffusionPen` without hardcoded local paths or required secrets.
 - [ ] Gradio interface exposes photo upload, goal text input, `remove_lines` checkbox, debug view checkbox, `seed` and `num_steps` controls, output PNG preview + download, and warning display.
 - [ ] Notebook includes a concise non-Gradio quick-test cell for direct inspection of `PipelineResult` and `debug_panel`.
 
