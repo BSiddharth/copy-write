@@ -48,13 +48,13 @@ Source spec: [docs/PRD.md](../docs/PRD.md)
 **Description:** Create Stage 1a core utilities in `preprocess.py` to load `.jpg`, `.jpeg`, and `.png` images, convert them to grayscale, and apply adaptive Gaussian thresholding to strip uneven phone-camera shadows.
 
 **Acceptance criteria:**
-- [ ] `load_image` accepts a file path (`str | Path`), `PIL.Image.Image`, or `np.ndarray` and rejects unsupported extensions or missing files with clear errors.
-- [ ] `to_grayscale` and `binarize_adaptive` produce a 2D `uint8` binary image (`0` ink, `255` white background) that removes a synthetic illumination gradient while preserving synthetic dark strokes.
-- [ ] All functions are pure, type-hinted, and documented with concise conceptual docstrings.
+- [x] `load_image` accepts a file path (`str | Path`), `PIL.Image.Image`, or `np.ndarray` and rejects unsupported extensions or missing files with clear errors.
+- [x] `to_grayscale` and `binarize_adaptive` produce a 2D `uint8` binary image (`0` ink, `255` white background) that removes a synthetic illumination gradient while preserving synthetic dark strokes.
+- [x] All functions are pure, type-hinted, and documented with concise conceptual docstrings.
 
 **Verification:**
-- [ ] Tests pass: `uv run pytest tests/test_preprocess.py -v`
-- [ ] Manual check: Verify synthetic shadowed image test confirms background becomes uniformly white (`255`) and text strokes remain black (`0`).
+- [x] Tests pass: `uv run pytest tests/test_preprocess.py -v`
+- [x] Manual check: Verify synthetic shadowed image test confirms background becomes uniformly white (`255`) and text strokes remain black (`0`).
 
 **Dependencies:** Task 1
 
