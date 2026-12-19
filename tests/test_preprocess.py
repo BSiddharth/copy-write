@@ -13,6 +13,7 @@ from copywrite.preprocess import (
     SUPPORTED_EXTENSIONS,
     binarize_adaptive,
     load_image,
+    preprocess_image,
     remove_horizontal_lines,
     to_grayscale,
 )
@@ -563,3 +564,133 @@ def test_remove_horizontal_lines_rejects_invalid_min_line_ratio(bad_ratio: objec
     img = np.full((40, 200), 255, dtype=np.uint8)
     with pytest.raises(ValueError, match="min_line_ratio"):
         remove_horizontal_lines(img, min_line_ratio=bad_ratio)  # type: ignore[arg-type]
+
+
+def test_preprocess_image_removes_ruled_lines_by_default_and_preserves_when_disabled(
+    tmp_path: Path,
+) -> None:
+    """End-to-end Stage 1a strips shadows and ruled lines unless remove_lines=False."""
+    height, width = 200, 400
+    gradient = np.linspace(110, 240, width, dtype=np.float32)
+    paper = np.tile(gradient, (height, 1))
+    rgb = np.stack(
+        [paper, paper, np.clip(paper + 5, 0, 255)],
+        axis=2,
+    ).astype(np.uint8)
+
+    line_rows = [70, 71, 140, 141]
+    line_mask = np.zeros((height, width), dtype=bool)
+    line_mask[line_rows, :] = True
+    rgb[line_mask] = np.clip(rgb[line_mask].astype(np.int16) - 70, 0, 255).astype(
+        np.uint8
+    )
+
+    stroke_mask = np.zeros((height, width), dtype=bool)
+    stroke_mask[45:165, 80:85] = True
+    stroke_mask[45:165, 220:225] = True
+    stroke_mask[95:100, 205:240] = True
+    rgb[stroke_mask] = np.clip(rgb[stroke_mask].astype(np.int16) - 95, 0, 255).astype(
+        np.uint8
+    )
+
+    photo_path = tmp_path / "lined_note.png"
+    Image.fromarray(rgb).save(photo_path)
+
+    background_mask = ~stroke_mask & ~line_mask
+    line_only_mask = line_mask & ~stroke_mask
+    stroke_only_mask = stroke_mask & ~line_mask
+
+    cleaned = preprocess_image(photo_path)
+    assert cleaned.shape == (height, width)
+    assert cleaned.dtype == np.uint8
+    assert set(np.unique(cleaned)) == {0, 255}
+    assert np.all(cleaned[background_mask] == 255)
+    assert np.all(cleaned[line_only_mask] == 255)
+    assert np.all(cleaned[stroke_only_mask] == 0)
+
+    with_lines = preprocess_image(photo_path, remove_lines=False)
+    assert with_lines.shape == (height, width)
+    assert with_lines.dtype == np.uint8
+    assert set(np.unique(with_lines)) == {0, 255}
+    assert np.all(with_lines[background_mask] == 255)
+    assert np.all(with_lines[line_only_mask] == 0)
+    assert np.all(with_lines[stroke_only_mask] == 0)
+
+
+def test_preprocess_image_accepts_str_pil_and_numpy_inputs_without_mutating(
+    tmp_path: Path,
+) -> None:
+    """preprocess_image accepts paths, PIL images, RGB arrays, and grayscale arrays."""
+    rgb = np.full((80, 160, 3), 235, dtype=np.uint8)
+    rgb[30:32, :] = 60
+    rgb[15:65, 50:54] = 20
+    gray = to_grayscale(rgb)
+    rgb_snapshot = rgb.copy()
+    gray_snapshot = gray.copy()
+
+    image_path = tmp_path / "sample_lined.png"
+    pil_img = Image.fromarray(rgb)
+    pil_img.save(image_path)
+
+    out_str = preprocess_image(str(image_path))
+    out_path = preprocess_image(image_path)
+    out_pil = preprocess_image(pil_img)
+    out_rgb = preprocess_image(rgb)
+    out_gray = preprocess_image(gray)
+
+    for out in (out_str, out_path, out_pil, out_rgb, out_gray):
+        assert out.shape == (80, 160)
+        assert out.dtype == np.uint8
+        assert set(np.unique(out)) == {0, 255}
+
+    np.testing.assert_array_equal(out_str, out_path)
+    np.testing.assert_array_equal(out_path, out_pil)
+    np.testing.assert_array_equal(out_pil, out_rgb)
+    np.testing.assert_array_equal(rgb, rgb_snapshot)
+    np.testing.assert_array_equal(gray, gray_snapshot)
+
+
+def test_preprocess_image_forwards_tuning_parameters() -> None:
+    """Custom block_size, c, and min_line_ratio arguments are forwarded to sub-stages."""
+    img = np.full((120, 200, 3), 230, dtype=np.uint8)
+    img[60:62, 60:140] = 50   # 80px horizontal line (40% of width)
+    img[20:100, 30:35] = 20   # dark vertical stroke
+
+    removed = preprocess_image(img, block_size=21, c=10, min_line_ratio=0.25)
+    kept = preprocess_image(img, block_size=21, c=10, min_line_ratio=0.5)
+
+    assert np.all(removed[60:62, 60:140] == 255)
+    assert np.all(removed[20:100, 30:35] == 0)
+    assert np.all(kept[60:62, 60:140] == 0)
+    assert np.all(kept[20:100, 30:35] == 0)
+
+
+@pytest.mark.parametrize("bad_flag", ["false", 1, 0, None])
+def test_preprocess_image_rejects_non_bool_remove_lines(bad_flag: object) -> None:
+    """remove_lines must be a strict bool."""
+    img = np.full((40, 80, 3), 230, dtype=np.uint8)
+    with pytest.raises(TypeError, match="remove_lines"):
+        preprocess_image(img, remove_lines=bad_flag)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("bad_ratio", [-0.1, 1.5, True])
+def test_preprocess_image_rejects_invalid_min_line_ratio_even_when_disabled(
+    bad_ratio: object,
+) -> None:
+    """min_line_ratio is validated upfront even when remove_lines=False."""
+    img = np.full((40, 80, 3), 230, dtype=np.uint8)
+    with pytest.raises(ValueError, match="min_line_ratio"):
+        preprocess_image(
+            img,
+            remove_lines=False,
+            min_line_ratio=bad_ratio,  # type: ignore[arg-type]
+        )
+
+
+def test_preprocess_image_propagates_path_errors(tmp_path: Path) -> None:
+    """Missing files and unsupported extensions surface load_image errors cleanly."""
+    with pytest.raises(FileNotFoundError, match="Image file not found"):
+        preprocess_image(tmp_path / "missing.png")
+
+    with pytest.raises(ValueError, match="Unsupported image extension"):
+        preprocess_image(tmp_path / "note.bmp")

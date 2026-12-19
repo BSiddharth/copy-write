@@ -22,6 +22,7 @@ __all__ = [
     "SUPPORTED_EXTENSIONS",
     "binarize_adaptive",
     "load_image",
+    "preprocess_image",
     "remove_horizontal_lines",
     "to_grayscale",
 ]
@@ -222,3 +223,29 @@ def remove_horizontal_lines(
     )
     cleaned_inv = cv2.subtract(inv, lines)
     return cv2.bitwise_not(cleaned_inv)
+
+
+def preprocess_image(
+    image: ImageInput,
+    remove_lines: bool = True,
+    *,
+    block_size: int = DEFAULT_ADAPTIVE_BLOCK_SIZE,
+    c: float = DEFAULT_ADAPTIVE_C,
+    min_line_ratio: float = DEFAULT_MIN_LINE_RATIO,
+) -> np.ndarray:
+    """Run Stage 1a preprocessing: load, grayscale, adaptive threshold, and optional line removal.
+
+    Accepts a supported image path, PIL image, or uint8 numpy array and returns a
+    2D ``uint8`` binary image (``0`` ink, ``255`` white background).
+    """
+    if not isinstance(remove_lines, bool):
+        raise TypeError(
+            f"remove_lines must be a bool, got {type(remove_lines).__name__}."
+        )
+    _validate_min_line_ratio(min_line_ratio)
+    loaded = load_image(image)
+    gray = to_grayscale(loaded)
+    binary = binarize_adaptive(gray, block_size=block_size, c=c)
+    if remove_lines:
+        return remove_horizontal_lines(binary, min_line_ratio=min_line_ratio)
+    return binary
