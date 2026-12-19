@@ -1,0 +1,44 @@
+# Virtual environments
+.venv/
+venv/
+
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Packaging & build artifacts
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Model weights & downloaded assets (never commit)
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.bin
+hf_assets/
+weights/
+checkpoints/
+
+# User handwriting samples & generated outputs (never commit)
+samples/
+outputs/
+output/
+
+# Secrets & local environment files
+.env
+.env.*
+!.env.example
+
+# Notebooks, OS & editor files
+.ipynb_checkpoints/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
