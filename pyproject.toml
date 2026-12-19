@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "copywrite"
+version = "0.1.0"
+description = "Few-shot handwriting synthesis pipeline using DiffusionPen."
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "opencv-python-headless",
+    "Pillow",
+    "matplotlib",
+]
+
+[project.optional-dependencies]
+colab = [
+    "diffusers",
+    "transformers",
+    "accelerate",
+    "huggingface_hub",
+    "einops",
+    "timm",
+    "kornia",
+    "gradio",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/copywrite"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
