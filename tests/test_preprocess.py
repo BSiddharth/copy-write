@@ -82,6 +82,36 @@ def test_load_image_accepts_pil_images() -> None:
     np.testing.assert_array_equal(rgba_out[5, 4], [10, 10, 10])
 
 
+def test_load_image_composites_palette_and_pa_transparency_onto_white(
+    tmp_path: Path,
+) -> None:
+    """Indexed P PNGs with tRNS and in-memory PA images composite onto white."""
+    palette = [0, 0, 0, 20, 30, 40] + [0] * 762
+
+    indexed = Image.new("P", (16, 12), 0)
+    indexed.putpalette(palette)
+    indexed.putpixel((4, 5), 1)
+    indexed_path = tmp_path / "indexed_transparent.png"
+    indexed.save(indexed_path, format="PNG", transparency=0)
+
+    pa_img = Image.new("PA", (16, 12), (0, 0))
+    pa_img.putpalette(palette)
+    pa_img.putpixel((4, 5), (1, 255))
+
+    indexed_out = load_image(indexed_path)
+    pa_out = load_image(pa_img)
+
+    assert indexed_out.shape == (12, 16, 3)
+    assert indexed_out.dtype == np.uint8
+    np.testing.assert_array_equal(indexed_out[0, 0], [255, 255, 255])
+    np.testing.assert_array_equal(indexed_out[5, 4], [20, 30, 40])
+
+    assert pa_out.shape == (12, 16, 3)
+    assert pa_out.dtype == np.uint8
+    np.testing.assert_array_equal(pa_out[0, 0], [255, 255, 255])
+    np.testing.assert_array_equal(pa_out[5, 4], [20, 30, 40])
+
+
 def test_load_image_accepts_numpy_arrays_without_mutating_input() -> None:
     """RGB, grayscale, RGBA, and non-contiguous numpy arrays return independent RGB copies."""
     rgb = np.full((12, 16, 3), 220, dtype=np.uint8)

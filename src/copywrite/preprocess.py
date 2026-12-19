@@ -25,10 +25,7 @@ __all__ = [
 def _pil_to_rgb_array(image: Image.Image) -> np.ndarray:
     """Apply EXIF orientation and convert a PIL image to an opaque RGB uint8 array."""
     oriented = ImageOps.exif_transpose(image)
-    has_alpha = oriented.mode in ("RGBA", "LA") or (
-        oriented.mode == "P" and "transparency" in oriented.info
-    )
-    if has_alpha:
+    if oriented.has_transparency_data:
         rgba = oriented.convert("RGBA")
         background = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
         rgb = Image.alpha_composite(background, rgba).convert("RGB")
