@@ -1,5 +1,6 @@
 """Stage 1a preprocessing utilities: image loading and adaptive shadow removal."""
 
+import math
 from pathlib import Path
 
 import cv2
@@ -86,8 +87,10 @@ def load_image(source: ImageInput) -> np.ndarray:
 def to_grayscale(image: np.ndarray) -> np.ndarray:
     """Convert a 2D grayscale, RGB, or RGBA ``uint8`` array to 2D grayscale.
 
-    Always returns an independent ``uint8`` array so downstream stages can inspect
-    or transform luminance without mutating the original loaded photo.
+    Transparent RGBA inputs are composited onto a white background so ink stays
+    readable (matching ``load_image``). Always returns an independent ``uint8``
+    array so downstream stages can inspect or transform luminance without
+    mutating the original loaded photo.
     """
     if not isinstance(image, np.ndarray):
         raise TypeError(f"Expected a numpy array, got {type(image).__name__}.")
@@ -102,7 +105,8 @@ def to_grayscale(image: np.ndarray) -> np.ndarray:
     if image.ndim == 3 and image.shape[2] == 3:
         return cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
     if image.ndim == 3 and image.shape[2] == 4:
-        return cv2.cvtColor(image, cv2.COLOR_RGBA2GRAY)
+        rgb = _pil_to_rgb_array(Image.fromarray(image))
+        return cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     raise ValueError(
         f"Expected 2D grayscale or 3D RGB/RGBA uint8 array, got shape {image.shape}."
     )
@@ -140,8 +144,8 @@ def binarize_adaptive(
         raise ValueError(
             f"block_size must be an odd integer >= 3, got {block_size!r}."
         )
-    if not isinstance(c, (int, float)) or isinstance(c, bool):
-        raise ValueError(f"c must be a real number, got {c!r}.")
+    if not isinstance(c, (int, float)) or isinstance(c, bool) or not math.isfinite(c):
+        raise ValueError(f"c must be a finite real number, got {c!r}.")
 
     return cv2.adaptiveThreshold(
         gray_img,

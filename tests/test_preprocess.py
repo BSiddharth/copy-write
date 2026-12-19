@@ -82,6 +82,16 @@ def test_load_image_accepts_pil_images() -> None:
     np.testing.assert_array_equal(rgba_out[5, 4], [10, 10, 10])
 
 
+@pytest.mark.parametrize("size", [(0, 10), (10, 0), (0, 0)])
+def test_load_image_rejects_zero_dimension_pil_images(
+    size: tuple[int, int],
+) -> None:
+    """PIL images with zero width or zero height raise ValueError."""
+    empty_img = Image.new("RGB", size)
+    with pytest.raises(ValueError, match="non-zero width and height"):
+        load_image(empty_img)
+
+
 def test_load_image_composites_palette_and_pa_transparency_onto_white(
     tmp_path: Path,
 ) -> None:
@@ -234,6 +244,23 @@ def test_to_grayscale_converts_rgb_and_rgba_to_2d_uint8() -> None:
     assert gray_from_rgba[10, 12] < gray_from_rgba[0, 0]
 
 
+def test_to_grayscale_composites_transparent_rgba_onto_white() -> None:
+    """Transparent RGBA pixels composite onto white rather than becoming black ink."""
+    rgba = np.zeros((12, 16, 4), dtype=np.uint8)
+    rgba[5, 4] = (10, 10, 10, 255)
+    rgba[6, 6] = (0, 0, 0, 128)
+    snapshot = rgba.copy()
+
+    out = to_grayscale(rgba)
+
+    assert out.shape == (12, 16)
+    assert out.dtype == np.uint8
+    assert out[0, 0] == 255
+    assert out[5, 4] == 10
+    assert 100 <= int(out[6, 6]) <= 150
+    np.testing.assert_array_equal(rgba, snapshot)
+
+
 def test_to_grayscale_returns_independent_copy_for_2d_input() -> None:
     """Passing a 2D grayscale array returns a copy without sharing memory."""
     gray = np.full((16, 16), 190, dtype=np.uint8)
@@ -354,11 +381,15 @@ def test_binarize_adaptive_rejects_invalid_block_size(bad_block_size: object) ->
         binarize_adaptive(img, block_size=bad_block_size)  # type: ignore[arg-type]
 
 
-def test_binarize_adaptive_rejects_bool_c() -> None:
-    """Boolean values are rejected for the threshold offset c."""
+@pytest.mark.parametrize(
+    "bad_c",
+    [True, False, "15", None, float("nan"), float("inf"), float("-inf")],
+)
+def test_binarize_adaptive_rejects_invalid_c(bad_c: object) -> None:
+    """Non-numeric, boolean, and non-finite values are rejected for c."""
     img = np.full((40, 40), 200, dtype=np.uint8)
     with pytest.raises(ValueError, match="c"):
-        binarize_adaptive(img, c=True)
+        binarize_adaptive(img, c=bad_c)  # type: ignore[arg-type]
 
 
 def test_stage1a_shadowed_photo_roundtrip_from_disk(tmp_path: Path) -> None:
