@@ -71,13 +71,13 @@ Source spec: [docs/PRD.md](../docs/PRD.md)
 **Description:** Add OpenCV morphological-opening ruled-line suppression and a top-level `preprocess_image(image, remove_lines=True)` helper to `preprocess.py` so notebook lines are erased without destroying vertical letter strokes.
 
 **Acceptance criteria:**
-- [ ] `remove_horizontal_lines` validates 2D input and suppresses wide horizontal lines (`>= min_line_ratio * width`) while preserving vertical/short letter strokes.
-- [ ] `preprocess_image(image, remove_lines=True)` runs load → grayscale → adaptive threshold → optional line removal and returns a 2D binary `np.ndarray`.
-- [ ] Synthetic lined-paper tests verify ruled lines are removed when `remove_lines=True` and preserved when `remove_lines=False`.
+- [x] `remove_horizontal_lines` validates 2D input and suppresses wide horizontal lines (`>= min_line_ratio * width`) while preserving vertical/short letter strokes.
+- [x] `preprocess_image(image, remove_lines=True)` runs load → grayscale → adaptive threshold → optional line removal and returns a 2D binary `np.ndarray`.
+- [x] Synthetic lined-paper tests verify ruled lines are removed when `remove_lines=True` and preserved when `remove_lines=False`.
 
 **Verification:**
-- [ ] Tests pass: `uv run pytest tests/test_preprocess.py -v`
-- [ ] Manual check: Confirm vertical strokes crossing a synthetic horizontal line retain ink pixels after `remove_horizontal_lines`.
+- [x] Tests pass: `uv run pytest tests/test_preprocess.py -v`
+- [x] Manual check: Confirm vertical strokes crossing a synthetic horizontal line retain ink pixels after `remove_horizontal_lines`.
 
 **Dependencies:** Task 2
 
