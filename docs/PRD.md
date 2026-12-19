@@ -40,9 +40,10 @@ Validated **DiffusionPen** (ECCV 2024) on Colab Pro (Python 3.13, PyTorch 2.14.1
 
 ## 2. Tech Stack
 
-- **Language & Packaging:** Python `>=3.10` (tested on `3.13` in Colab Pro), managed with **`uv`** (local `.venv/`), minimal `pyproject.toml` using `src/` layout.
-- **Core / CPU dependencies (`requirements-core.txt`):** `numpy`, `opencv-python-headless`, `Pillow`, `matplotlib`, `pytest`.
-- **Colab / GPU dependencies (`requirements-colab.txt`):** `torch` (Colab preinstalled `2.14+cu130`), `diffusers`, `transformers`, `accelerate`, `huggingface_hub`, `einops`, `timm`, `kornia`, `gradio`.
+- **Language & Packaging:** Python `>=3.10` (tested on `3.13` in Colab Pro), single source of truth in `pyproject.toml` (`src/` layout) managed locally with **`uv`** (`uv.lock` + `.venv/`).
+- **Core / CPU dependencies (`[project.dependencies]`):** `numpy`, `opencv-python-headless`, `Pillow`, `matplotlib`.
+- **Dev / Test dependencies (`[dependency-groups]` `dev`):** `pytest`.
+- **Colab / GPU optional extra (`[project.optional-dependencies]` `colab`):** `diffusers`, `transformers`, `accelerate`, `huggingface_hub`, `einops`, `timm`, `kornia`, `gradio` (reuses Colab's preinstalled `torch` `2.14+cu130` — don't pin `torch` in `pyproject.toml`).
 - **External Repo (cloned at runtime on Colab, not vendored):** `https://github.com/koninik/DiffusionPen` (record tested commit SHA during build).
 - **Pretrained Models (public Hugging Face, no token required):**
   - `konnik/DiffusionPen` (`ema_ckpt.pt`, `iam_style_diffusionpen.pth`)
@@ -54,9 +55,12 @@ Validated **DiffusionPen** (ECCV 2024) on Colab Pro (Python 3.13, PyTorch 2.14.1
 ## 3. Commands
 
 ```bash
-# Local setup with uv (creates local .venv/ — gitignored)
-uv venv
-uv pip install -e . -r requirements-core.txt
+# Local setup with uv (creates .venv/ and installs core + dev deps from uv.lock)
+uv sync
+
+# Add a dependency (updates pyproject.toml and uv.lock)
+uv add <package>
+uv add --dev <package>
 
 # Run unit tests
 uv run pytest -v
@@ -64,9 +68,8 @@ uv run pytest -v
 # Run a single test file
 uv run pytest tests/test_preprocess.py -v
 
-# Colab Pro setup (inside notebook, installs into Colab runtime)
-!pip install -q uv
-!uv pip install --system -e . -r requirements-colab.txt
+# Colab Pro setup (inside notebook, installs into Colab's active runtime)
+!pip install -q -e ".[colab]"
 ```
 
 ---
@@ -97,9 +100,8 @@ copy-write/
 │   ├── test_layout.py            → CPU tests for wrapping, spacing & edge cases
 │   ├── test_synthesizer.py       → CPU config/validation tests (no GPU needed)
 │   └── test_pipeline.py          → End-to-end test using a mocked synthesizer
-├── pyproject.toml                → Minimal package metadata (src/ layout)
-├── requirements-core.txt         → Lightweight CPU + test deps
-├── requirements-colab.txt        → GPU / DiffusionPen / Gradio deps
+├── pyproject.toml                → Package metadata & deps (core, dev, colab extra)
+├── uv.lock                       → Reproducible local lockfile (managed by uv)
 ├── .gitignore                    → Excludes weights, samples, outputs, venvs
 ├── .gitattributes                → Consistent LF line endings across Windows/Colab
 └── README.md                     → Portfolio overview & conceptual stage notes
