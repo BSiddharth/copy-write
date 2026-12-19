@@ -71,11 +71,11 @@ def load_image(source: ImageInput) -> np.ndarray:
                 f"Expected uint8 numpy image array, got dtype {source.dtype}."
             )
         if source.ndim == 2:
-            return cv2.cvtColor(np.ascontiguousarray(source), cv2.COLOR_GRAY2RGB)
+            return cv2.cvtColor(source, cv2.COLOR_GRAY2RGB)
         if source.ndim == 3 and source.shape[2] == 3:
             return source.copy()
         if source.ndim == 3 and source.shape[2] == 4:
-            return _pil_to_rgb_array(Image.fromarray(np.ascontiguousarray(source)))
+            return _pil_to_rgb_array(Image.fromarray(source))
         raise ValueError(
             f"Expected 2D grayscale or 3D RGB/RGBA uint8 array, got shape {source.shape}."
         )
@@ -100,9 +100,9 @@ def to_grayscale(image: np.ndarray) -> np.ndarray:
     if image.ndim == 2:
         return image.copy()
     if image.ndim == 3 and image.shape[2] == 3:
-        return cv2.cvtColor(np.ascontiguousarray(image), cv2.COLOR_RGB2GRAY)
+        return cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
     if image.ndim == 3 and image.shape[2] == 4:
-        return cv2.cvtColor(np.ascontiguousarray(image), cv2.COLOR_RGBA2GRAY)
+        return cv2.cvtColor(image, cv2.COLOR_RGBA2GRAY)
     raise ValueError(
         f"Expected 2D grayscale or 3D RGB/RGBA uint8 array, got shape {image.shape}."
     )
@@ -144,7 +144,7 @@ def binarize_adaptive(
         raise ValueError(f"c must be a real number, got {c!r}.")
 
     return cv2.adaptiveThreshold(
-        np.ascontiguousarray(gray_img),
+        gray_img,
         255,
         cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
         cv2.THRESH_BINARY,
