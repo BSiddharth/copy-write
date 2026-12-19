@@ -17,3 +17,9 @@ This spike compares the three pretrained few-shot handwriting models identified 
 
 ## How to Run
 Upload [01_backbone_comparison.ipynb](../../spikes/01_backbone_comparison.ipynb) to Google Colab Pro with a GPU runtime (T4 or A100/L4), run the cells top to bottom, and record your verdict in the rubric at the bottom of the notebook.
+
+## Outcome (Completed)
+- **Winner:** **DiffusionPen** — ran cleanly on Colab Pro (Python 3.13, PyTorch 2.14.1+cu130) with public Hugging Face weights (`konnik/DiffusionPen`, `stable-diffusion-v1-5/stable-diffusion-v1-5`, `google/canine-c`).
+- **One-DM (Spike B):** Skipped as unnecessary fallback since DiffusionPen passed cleanly.
+- **Rubric scores (DiffusionPen):** Installs `5/5`, Checkpoint download `5/5`, Custom image support `4/5` (standalone wrapper needed to bypass `train.py`'s unconditional IAM dataset load), Baseline style/readability `3/5` (tested with a crushed 6-line ruled-paper paragraph repeated 5× and placeholder `labels=0` instead of 5 distinct blank-paper word crops).
+- **Next step:** Build Stage 1 preprocessing (ruled-line removal + 5-word cropping) and compare against this `3/5` baseline, including `labels=None` vs `labels=0`.
