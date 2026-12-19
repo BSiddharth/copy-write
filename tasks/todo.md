@@ -37,7 +37,7 @@ Source spec: [docs/PRD.md](../docs/PRD.md)
 ## Checkpoint: Foundation (After Task 1)
 - [x] `uv run pytest -v` runs without errors
 - [x] `import copywrite` succeeds on CPU with no GPU packages installed
-- [ ] Review with human before proceeding
+- [x] Review with human before proceeding
 
 ---
 
