@@ -31,7 +31,7 @@ def _pil_to_rgb_array(image: Image.Image) -> np.ndarray:
         rgb = Image.alpha_composite(background, rgba).convert("RGB")
     else:
         rgb = oriented.convert("RGB")
-    return np.asarray(rgb, dtype=np.uint8).copy()
+    return np.array(rgb, dtype=np.uint8)
 
 
 def load_image(source: ImageInput) -> np.ndarray:
