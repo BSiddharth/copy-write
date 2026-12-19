@@ -6,7 +6,14 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from copywrite.preprocess import SUPPORTED_EXTENSIONS, load_image
+from copywrite.preprocess import (
+    DEFAULT_ADAPTIVE_BLOCK_SIZE,
+    DEFAULT_ADAPTIVE_C,
+    SUPPORTED_EXTENSIONS,
+    binarize_adaptive,
+    load_image,
+    to_grayscale,
+)
 
 
 def test_supported_extensions_contains_expected_formats() -> None:
@@ -175,3 +182,188 @@ def test_load_image_rejects_invalid_types(bad_input: object) -> None:
     """Non-path, non-image, non-array inputs raise TypeError."""
     with pytest.raises(TypeError, match="Unsupported image input type"):
         load_image(bad_input)  # type: ignore[arg-type]
+
+
+def test_to_grayscale_converts_rgb_and_rgba_to_2d_uint8() -> None:
+    """RGB and RGBA images convert to 2D uint8 grayscale preserving ink contrast."""
+    rgb = np.full((20, 30, 3), (240, 235, 225), dtype=np.uint8)
+    rgb[5:15, 10:15] = (15, 25, 90)
+
+    rgba = np.full((20, 30, 4), (240, 235, 225, 255), dtype=np.uint8)
+    rgba[5:15, 10:15] = (15, 25, 90, 255)
+
+    gray_from_rgb = to_grayscale(rgb)
+    gray_from_rgba = to_grayscale(rgba)
+
+    assert gray_from_rgb.shape == (20, 30)
+    assert gray_from_rgb.dtype == np.uint8
+    assert gray_from_rgb[10, 12] < gray_from_rgb[0, 0]
+
+    assert gray_from_rgba.shape == (20, 30)
+    assert gray_from_rgba.dtype == np.uint8
+    assert gray_from_rgba[10, 12] < gray_from_rgba[0, 0]
+
+
+def test_to_grayscale_returns_independent_copy_for_2d_input() -> None:
+    """Passing a 2D grayscale array returns a copy without sharing memory."""
+    gray = np.full((16, 16), 190, dtype=np.uint8)
+    gray[4:8, 4:8] = 30
+    snapshot = gray.copy()
+
+    out = to_grayscale(gray)
+    out[0, 0] = 0
+
+    np.testing.assert_array_equal(gray, snapshot)
+    assert out[4, 4] == 30
+
+
+@pytest.mark.parametrize("bad_input", ["not-an-array", Image.new("RGB", (4, 4))])
+def test_to_grayscale_rejects_non_ndarray_inputs(bad_input: object) -> None:
+    """Non-ndarray inputs raise TypeError in to_grayscale."""
+    with pytest.raises(TypeError, match="Expected a numpy array"):
+        to_grayscale(bad_input)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "bad_array",
+    [
+        np.empty((0, 0, 3), dtype=np.uint8),
+        np.zeros((10, 10, 3), dtype=np.float32),
+        np.zeros((10,), dtype=np.uint8),
+        np.zeros((10, 10, 2), dtype=np.uint8),
+    ],
+)
+def test_to_grayscale_rejects_invalid_arrays(bad_array: np.ndarray) -> None:
+    """Empty, non-uint8, or malformed channel arrays raise ValueError."""
+    with pytest.raises(ValueError):
+        to_grayscale(bad_array)
+
+
+def test_binarize_adaptive_removes_synthetic_shadow_gradient_and_preserves_strokes() -> None:
+    """Adaptive Gaussian thresholding flattens uneven shadows while keeping dark strokes."""
+    assert DEFAULT_ADAPTIVE_BLOCK_SIZE == 31
+    assert DEFAULT_ADAPTIVE_C == 15
+
+    height, width = 200, 400
+    gradient = np.linspace(80, 245, width, dtype=np.float32)
+    img = np.tile(gradient, (height, 1)).astype(np.uint8)
+
+    stroke_mask = np.zeros((height, width), dtype=bool)
+    stroke_mask[50:150, 40:45] = True
+    stroke_mask[50:150, 200:205] = True
+    stroke_mask[50:150, 350:355] = True
+    stroke_mask[98:103, 40:355] = True
+    img[stroke_mask] = np.clip(img[stroke_mask].astype(np.int16) - 65, 0, 255).astype(
+        np.uint8
+    )
+    snapshot = img.copy()
+
+    out = binarize_adaptive(img)
+
+    assert out.shape == (height, width)
+    assert out.dtype == np.uint8
+    assert set(np.unique(out)) == {0, 255}
+    assert np.all(out[~stroke_mask] == 255)
+    assert np.all(out[stroke_mask] == 0)
+    np.testing.assert_array_equal(img, snapshot)
+
+
+@pytest.mark.parametrize("intensity", [240, 110])
+def test_binarize_adaptive_uniform_paper_becomes_pure_white(intensity: int) -> None:
+    """Uniform light or shadowed blank paper binarizes to pure white."""
+    blank = np.full((64, 64), intensity, dtype=np.uint8)
+
+    out = binarize_adaptive(blank)
+
+    assert out.shape == (64, 64)
+    assert out.dtype == np.uint8
+    assert np.all(out == 255)
+
+
+@pytest.mark.parametrize(("block_size", "c"), [(21, 10), (21, 12.5)])
+def test_binarize_adaptive_accepts_custom_parameters(
+    block_size: int, c: float
+) -> None:
+    """Custom odd block sizes and numeric C offsets produce binary uint8 output."""
+    img = np.full((80, 80), 210, dtype=np.uint8)
+    img[20:60, 38:42] = 40
+
+    out = binarize_adaptive(img, block_size=block_size, c=c)
+
+    assert out.shape == (80, 80)
+    assert out.dtype == np.uint8
+    assert set(np.unique(out)) == {0, 255}
+    assert np.all(out[20:60, 38:42] == 0)
+
+
+def test_binarize_adaptive_rejects_non_ndarray_input() -> None:
+    """Non-ndarray input raises TypeError in binarize_adaptive."""
+    with pytest.raises(TypeError, match="Expected a numpy array"):
+        binarize_adaptive("not-an-array")  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "bad_array",
+    [
+        np.zeros((20, 20, 3), dtype=np.uint8),
+        np.empty((0, 0), dtype=np.uint8),
+        np.zeros((20, 20), dtype=np.float32),
+    ],
+)
+def test_binarize_adaptive_rejects_invalid_images(bad_array: np.ndarray) -> None:
+    """binarize_adaptive requires a non-empty 2D uint8 grayscale image."""
+    with pytest.raises(ValueError):
+        binarize_adaptive(bad_array)
+
+
+@pytest.mark.parametrize("bad_block_size", [1, 2, 0, -5, 30, True, 31.0])
+def test_binarize_adaptive_rejects_invalid_block_size(bad_block_size: object) -> None:
+    """block_size must be an odd integer >= 3 (and not a bool)."""
+    img = np.full((40, 40), 200, dtype=np.uint8)
+    with pytest.raises(ValueError, match="block_size"):
+        binarize_adaptive(img, block_size=bad_block_size)  # type: ignore[arg-type]
+
+
+def test_binarize_adaptive_rejects_bool_c() -> None:
+    """Boolean values are rejected for the threshold offset c."""
+    img = np.full((40, 40), 200, dtype=np.uint8)
+    with pytest.raises(ValueError, match="c"):
+        binarize_adaptive(img, c=True)
+
+
+def test_stage1a_shadowed_photo_roundtrip_from_disk(tmp_path: Path) -> None:
+    """Loading, grayscaling, and binarizing a shadowed RGB PNG keeps only dark ink."""
+    height, width = 180, 360
+    grad = np.linspace(90, 245, width, dtype=np.float32)
+    base_gray = np.tile(grad, (height, 1))
+    rgb = np.stack(
+        [
+            np.clip(base_gray - 4, 0, 255),
+            base_gray,
+            np.clip(base_gray + 6, 0, 255),
+        ],
+        axis=2,
+    ).astype(np.uint8)
+
+    stroke_mask = np.zeros((height, width), dtype=bool)
+    stroke_mask[40:140, 50:55] = True
+    stroke_mask[40:140, 180:185] = True
+    stroke_mask[40:140, 305:310] = True
+    stroke_mask[88:93, 50:310] = True
+    # Subtract strongly in RGB so dark blue ink remains well below local shadowed paper.
+    rgb[stroke_mask] = np.clip(
+        rgb[stroke_mask].astype(np.int16) - np.array([85, 75, 45]), 0, 255
+    ).astype(np.uint8)
+
+    photo_path = tmp_path / "shadowed_note.png"
+    Image.fromarray(rgb).save(photo_path)
+
+    loaded = load_image(photo_path)
+    gray = to_grayscale(loaded)
+    binary = binarize_adaptive(gray)
+
+    assert binary.shape == (height, width)
+    assert binary.dtype == np.uint8
+    assert set(np.unique(binary)) == {0, 255}
+    assert np.all(binary[~stroke_mask] == 255)
+    assert np.all(binary[stroke_mask] == 0)
