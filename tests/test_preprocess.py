@@ -1,4 +1,4 @@
-"""Unit tests for Stage 1a image loading and shadow removal utilities."""
+"""Unit tests for Stage 1a image loading, shadow removal, and ruled-line suppression."""
 
 from pathlib import Path
 
@@ -9,9 +9,11 @@ from PIL import Image
 from copywrite.preprocess import (
     DEFAULT_ADAPTIVE_BLOCK_SIZE,
     DEFAULT_ADAPTIVE_C,
+    DEFAULT_MIN_LINE_RATIO,
     SUPPORTED_EXTENSIONS,
     binarize_adaptive,
     load_image,
+    remove_horizontal_lines,
     to_grayscale,
 )
 
@@ -428,3 +430,136 @@ def test_stage1a_shadowed_photo_roundtrip_from_disk(tmp_path: Path) -> None:
     assert set(np.unique(binary)) == {0, 255}
     assert np.all(binary[~stroke_mask] == 255)
     assert np.all(binary[stroke_mask] == 0)
+
+
+def test_remove_horizontal_lines_erases_full_width_lines_and_preserves_crossing_vertical_strokes() -> None:
+    """Morphological opening removes full-width ruled lines while keeping vertical and short strokes."""
+    assert DEFAULT_MIN_LINE_RATIO == 0.25
+
+    height, width = 200, 400
+    binary = np.full((height, width), 255, dtype=np.uint8)
+
+    line_mask = np.zeros((height, width), dtype=bool)
+    line_mask[70:72, :] = True
+    line_mask[140:142, :] = True
+
+    stroke_mask = np.zeros((height, width), dtype=bool)
+    stroke_mask[45:165, 80:85] = True
+    stroke_mask[45:165, 220:225] = True
+    stroke_mask[95:100, 205:240] = True
+
+    binary[line_mask] = 0
+    binary[stroke_mask] = 0
+    snapshot = binary.copy()
+
+    out = remove_horizontal_lines(binary)
+
+    assert out.shape == (height, width)
+    assert out.dtype == np.uint8
+    assert set(np.unique(out)) == {0, 255}
+    assert np.all(out[line_mask & ~stroke_mask] == 255)
+    assert np.all(out[stroke_mask & ~line_mask] == 0)
+    assert np.all(out[95:100, 205:240] == 0)
+    np.testing.assert_array_equal(binary, snapshot)
+
+
+def test_remove_horizontal_lines_respects_min_line_ratio_threshold_and_edges() -> None:
+    """Even kernel width erases exact-threshold lines without shifting or eating edge strokes."""
+    binary = np.full((80, 200), 255, dtype=np.uint8)
+    binary[10, 50:100] = 0      # exact 50px middle line (= 0.25 * 200)
+    binary[20, 50:99] = 0       # 49px middle line (< 0.25 * 200)
+    binary[30, 0:50] = 0        # exact 50px line touching left edge
+    binary[35, 150:200] = 0     # exact 50px line touching right edge
+    binary[45, 0:30] = 0        # 30px stroke touching left edge
+    binary[50, 170:200] = 0     # 30px stroke touching right edge
+    binary[5:25, 101] = 0       # vertical stroke after 1px white gap at x=100
+
+    out = remove_horizontal_lines(binary, min_line_ratio=0.25)
+
+    assert np.sum(out[10, 50:100] == 0) == 0
+    assert np.sum(out[20, 50:99] == 0) == 49
+    assert np.sum(out[30, 0:50] == 0) == 0
+    assert np.sum(out[35, 150:200] == 0) == 0
+    assert np.sum(out[45, 0:30] == 0) == 30
+    assert np.sum(out[50, 170:200] == 0) == 30
+    assert np.sum(out[5:25, 101] == 0) == 20
+    assert out[10, 100] == 255
+
+
+def test_remove_horizontal_lines_accepts_custom_min_line_ratio_and_narrow_images() -> None:
+    """Custom ratios, integer 1, narrow widths below floor, and non-contiguous views all behave cleanly."""
+    img = np.full((60, 200), 255, dtype=np.uint8)
+    img[10, 20:100] = 0   # 80px line
+    img[25, 10:130] = 0   # 120px line
+    img[40, 0:199] = 0    # 199px line
+    img[50, 0:200] = 0    # 200px full-width line
+
+    out_half = remove_horizontal_lines(img, min_line_ratio=0.5)
+    assert np.sum(out_half[10, 20:100] == 0) == 80
+    assert np.sum(out_half[25, 10:130] == 0) == 0
+
+    out_full = remove_horizontal_lines(img, min_line_ratio=1)
+    assert np.sum(out_full[40, 0:199] == 0) == 199
+    assert np.sum(out_full[50, 0:200] == 0) == 0
+
+    narrow = np.full((20, 10), 255, dtype=np.uint8)
+    narrow[10, :] = 0
+    out_narrow = remove_horizontal_lines(narrow)
+    assert out_narrow.shape == (20, 10)
+    assert np.sum(out_narrow[10, :] == 0) == 10
+
+    flipped_base = np.full((40, 200), 255, dtype=np.uint8)
+    flipped_base[15, :] = 0
+    flipped_base[5:35, 30:34] = 0
+    flipped_snapshot = flipped_base.copy()
+    flipped_view = flipped_base[:, ::-1]
+
+    out_flipped = remove_horizontal_lines(flipped_view)
+    assert out_flipped.shape == (40, 200)
+    assert np.sum(out_flipped[15, :160] == 0) == 0
+    assert np.all(out_flipped[5:15, 166:170] == 0)
+    assert np.all(out_flipped[16:35, 166:170] == 0)
+    np.testing.assert_array_equal(flipped_base, flipped_snapshot)
+
+
+def test_remove_horizontal_lines_blank_white_image_stays_white() -> None:
+    """An all-white binary image remains pure white after line suppression."""
+    blank = np.full((64, 128), 255, dtype=np.uint8)
+
+    out = remove_horizontal_lines(blank)
+
+    assert out.shape == (64, 128)
+    assert out.dtype == np.uint8
+    assert np.all(out == 255)
+
+
+@pytest.mark.parametrize("bad_input", ["not-an-array", Image.new("L", (16, 16))])
+def test_remove_horizontal_lines_rejects_non_ndarray_input(bad_input: object) -> None:
+    """Non-ndarray inputs raise TypeError in remove_horizontal_lines."""
+    with pytest.raises(TypeError, match="Expected a numpy array"):
+        remove_horizontal_lines(bad_input)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "bad_array",
+    [
+        np.zeros((20, 20, 3), dtype=np.uint8),
+        np.empty((0, 0), dtype=np.uint8),
+        np.zeros((20, 20), dtype=np.float32),
+    ],
+)
+def test_remove_horizontal_lines_rejects_invalid_images(bad_array: np.ndarray) -> None:
+    """remove_horizontal_lines requires a non-empty 2D uint8 binary image."""
+    with pytest.raises(ValueError):
+        remove_horizontal_lines(bad_array)
+
+
+@pytest.mark.parametrize(
+    "bad_ratio",
+    [0, 0.0, -0.25, 1.01, True, False, "0.25", None, float("nan"), float("inf"), float("-inf")],
+)
+def test_remove_horizontal_lines_rejects_invalid_min_line_ratio(bad_ratio: object) -> None:
+    """min_line_ratio must be a finite real number in (0, 1]."""
+    img = np.full((40, 200), 255, dtype=np.uint8)
+    with pytest.raises(ValueError, match="min_line_ratio"):
+        remove_horizontal_lines(img, min_line_ratio=bad_ratio)  # type: ignore[arg-type]

@@ -1,4 +1,4 @@
-"""Stage 1a preprocessing utilities: image loading and adaptive shadow removal."""
+"""Stage 1a preprocessing utilities: loading, shadow removal, and line suppression."""
 
 import math
 from pathlib import Path
@@ -10,15 +10,19 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 SUPPORTED_EXTENSIONS: frozenset[str] = frozenset({".jpg", ".jpeg", ".png"})
 DEFAULT_ADAPTIVE_BLOCK_SIZE: int = 31
 DEFAULT_ADAPTIVE_C: int = 15
+DEFAULT_MIN_LINE_RATIO: float = 0.25
+_MIN_LINE_KERNEL_WIDTH: int = 15
 ImageInput = str | Path | Image.Image | np.ndarray
 
 __all__ = [
     "DEFAULT_ADAPTIVE_BLOCK_SIZE",
     "DEFAULT_ADAPTIVE_C",
+    "DEFAULT_MIN_LINE_RATIO",
     "ImageInput",
     "SUPPORTED_EXTENSIONS",
     "binarize_adaptive",
     "load_image",
+    "remove_horizontal_lines",
     "to_grayscale",
 ]
 
@@ -155,3 +159,66 @@ def binarize_adaptive(
         block_size,
         float(c),
     )
+
+
+def _validate_min_line_ratio(min_line_ratio: float) -> float:
+    """Validate that min_line_ratio is a finite real number in (0, 1]."""
+    if (
+        not isinstance(min_line_ratio, (int, float))
+        or isinstance(min_line_ratio, bool)
+        or not math.isfinite(min_line_ratio)
+        or not (0.0 < min_line_ratio <= 1.0)
+    ):
+        raise ValueError(
+            f"min_line_ratio must be a finite number in (0, 1], got {min_line_ratio!r}."
+        )
+    return float(min_line_ratio)
+
+
+def remove_horizontal_lines(
+    binary_img: np.ndarray,
+    min_line_ratio: float = DEFAULT_MIN_LINE_RATIO,
+) -> np.ndarray:
+    """Suppress ruled notebook lines using horizontal morphological opening.
+
+    Inverts dark ink to foreground white, isolates horizontal runs at least
+    ``max(15, int(width * min_line_ratio))`` pixels wide, and subtracts them so
+    vertical and short horizontal letter strokes stay intact. Explicit reflected
+    anchors and zero borders prevent even-kernel shifts and edge-stroke loss.
+    """
+    if not isinstance(binary_img, np.ndarray):
+        raise TypeError(f"Expected a numpy array, got {type(binary_img).__name__}.")
+    if binary_img.ndim != 2:
+        raise ValueError(
+            f"Expected a 2D grayscale/binary image, got shape {binary_img.shape}."
+        )
+    if binary_img.size == 0:
+        raise ValueError("Input binary image must not be empty.")
+    if binary_img.dtype != np.uint8:
+        raise ValueError(
+            f"Expected uint8 binary image array, got dtype {binary_img.dtype}."
+        )
+    ratio = _validate_min_line_ratio(min_line_ratio)
+
+    _, width = binary_img.shape
+    kernel_width = max(_MIN_LINE_KERNEL_WIDTH, int(width * ratio))
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (kernel_width, 1))
+    erode_anchor = (kernel_width // 2, 0)
+    dilate_anchor = (kernel_width - 1 - kernel_width // 2, 0)
+    inv = cv2.bitwise_not(binary_img)
+    eroded = cv2.erode(
+        inv,
+        kernel,
+        anchor=erode_anchor,
+        borderType=cv2.BORDER_CONSTANT,
+        borderValue=0,
+    )
+    lines = cv2.dilate(
+        eroded,
+        kernel,
+        anchor=dilate_anchor,
+        borderType=cv2.BORDER_CONSTANT,
+        borderValue=0,
+    )
+    cleaned_inv = cv2.subtract(inv, lines)
+    return cv2.bitwise_not(cleaned_inv)
