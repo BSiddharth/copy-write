@@ -12,14 +12,14 @@ Source spec: [docs/PRD.md](../docs/PRD.md)
 **Description:** Set up the `src/`-layout Python package in `pyproject.toml` (single source of truth for core, dev, and `colab` optional dependencies), `uv.lock`, git hygiene files, and an initial package import smoke test so local `uv` + `pytest` workflows work cleanly on CPU.
 
 **Acceptance criteria:**
-- [ ] `pyproject.toml` configures `copywrite` under `src/` layout for Python `>=3.10`.
-- [ ] `pyproject.toml` defines `[project.dependencies]` (core CPU deps), `[dependency-groups]` `dev` (`pytest`), and `[project.optional-dependencies]` `colab` (GPU + Gradio + DiffusionPen deps, without pinning `torch`) matching `docs/PRD.md` Section 2, with `uv.lock` generated.
-- [ ] `.gitignore` excludes `.venv/`, weights (`*.pt`, `*.pth`, `*.ckpt`), samples, and outputs; `.gitattributes` enforces LF line endings.
+- [x] `pyproject.toml` configures `copywrite` under `src/` layout for Python `>=3.10`.
+- [x] `pyproject.toml` defines `[project.dependencies]` (core CPU deps), `[dependency-groups]` `dev` (`pytest`), and `[project.optional-dependencies]` `colab` (GPU + Gradio + DiffusionPen deps, without pinning `torch`) matching `docs/PRD.md` Section 2, with `uv.lock` generated.
+- [x] `.gitignore` excludes `.venv/`, weights (`*.pt`, `*.pth`, `*.ckpt`), samples, and outputs; `.gitattributes` enforces LF line endings.
 
 **Verification:**
-- [ ] Environment installs cleanly: `uv sync`
-- [ ] Tests pass: `uv run pytest -v`
-- [ ] Manual check: `uv run python -c "import copywrite"` succeeds with exit code 0 on CPU.
+- [x] Environment installs cleanly: `uv sync`
+- [x] Tests pass: `uv run pytest -v`
+- [x] Manual check: `uv run python -c "import copywrite"` succeeds with exit code 0 on CPU.
 
 **Dependencies:** None
 
@@ -35,8 +35,8 @@ Source spec: [docs/PRD.md](../docs/PRD.md)
 ---
 
 ## Checkpoint: Foundation (After Task 1)
-- [ ] `uv run pytest -v` runs without errors
-- [ ] `import copywrite` succeeds on CPU with no GPU packages installed
+- [x] `uv run pytest -v` runs without errors
+- [x] `import copywrite` succeeds on CPU with no GPU packages installed
 - [ ] Review with human before proceeding
 
 ---

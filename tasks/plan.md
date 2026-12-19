@@ -49,11 +49,11 @@ Task 1 (Package & tooling scaffold)
 Detailed acceptance criteria, verification commands, dependencies, and file scopes are tracked in [tasks/todo.md](todo.md).
 
 ### Phase 1: Foundation
-- [ ] Task 1: Scaffold Python package configuration
+- [x] Task 1: Scaffold Python package configuration
 
 ### Checkpoint: Foundation (After Task 1)
-- [ ] `uv run pytest -v` runs cleanly on CPU
-- [ ] `import copywrite` succeeds with zero GPU dependencies
+- [x] `uv run pytest -v` runs cleanly on CPU
+- [x] `import copywrite` succeeds with zero GPU dependencies
 
 ### Phase 2: Stage 1 — Preprocessing & Word Cropping (FR-1, FR-2)
 - [ ] Task 2: Implement image loading and shadow removal
