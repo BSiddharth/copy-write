@@ -523,6 +523,18 @@ def test_remove_horizontal_lines_accepts_custom_min_line_ratio_and_narrow_images
     np.testing.assert_array_equal(flipped_base, flipped_snapshot)
 
 
+def test_remove_horizontal_lines_enforces_15px_minimum_kernel_floor() -> None:
+    """Kernel width is clamped to 15px when width * min_line_ratio is smaller."""
+    binary = np.full((40, 40), 255, dtype=np.uint8)
+    binary[10, 5:19] = 0  # 14px horizontal line (< 15px floor)
+    binary[25, 5:20] = 0  # 15px horizontal line (== 15px floor)
+
+    out = remove_horizontal_lines(binary, min_line_ratio=0.25)
+
+    assert np.sum(out[10, 5:19] == 0) == 14
+    assert np.sum(out[25, 5:20] == 0) == 0
+
+
 def test_remove_horizontal_lines_blank_white_image_stays_white() -> None:
     """An all-white binary image remains pure white after line suppression."""
     blank = np.full((64, 128), 255, dtype=np.uint8)
@@ -650,19 +662,43 @@ def test_preprocess_image_accepts_str_pil_and_numpy_inputs_without_mutating(
     np.testing.assert_array_equal(gray, gray_snapshot)
 
 
-def test_preprocess_image_forwards_tuning_parameters() -> None:
-    """Custom block_size, c, and min_line_ratio arguments are forwarded to sub-stages."""
+def test_preprocess_image_forwards_min_line_ratio() -> None:
+    """Custom min_line_ratio controls the horizontal line length threshold."""
     img = np.full((120, 200, 3), 230, dtype=np.uint8)
     img[60:62, 60:140] = 50   # 80px horizontal line (40% of width)
     img[20:100, 30:35] = 20   # dark vertical stroke
 
-    removed = preprocess_image(img, block_size=21, c=10, min_line_ratio=0.25)
-    kept = preprocess_image(img, block_size=21, c=10, min_line_ratio=0.5)
+    removed = preprocess_image(img, min_line_ratio=0.25)
+    kept = preprocess_image(img, min_line_ratio=0.5)
 
     assert np.all(removed[60:62, 60:140] == 255)
     assert np.all(removed[20:100, 30:35] == 0)
     assert np.all(kept[60:62, 60:140] == 0)
     assert np.all(kept[20:100, 30:35] == 0)
+
+
+def test_preprocess_image_forwards_c_offset() -> None:
+    """Custom c offset is forwarded to adaptive thresholding."""
+    img = np.full((120, 200, 3), 230, dtype=np.uint8)
+    img[20:100, 98:102] = 216  # 14 intensity units darker than paper
+
+    sensitive = preprocess_image(img, remove_lines=False, block_size=31, c=5)
+    strict = preprocess_image(img, remove_lines=False, block_size=31, c=15)
+
+    assert np.all(sensitive[20:100, 98:102] == 0)
+    assert np.all(strict[20:100, 98:102] == 255)
+
+
+def test_preprocess_image_forwards_block_size() -> None:
+    """Custom block_size is forwarded to adaptive thresholding."""
+    img = np.full((120, 200, 3), 230, dtype=np.uint8)
+    img[50:65, 90:105] = 20  # solid 15x15 dark patch
+
+    small_block = preprocess_image(img, remove_lines=False, block_size=5, c=15)
+    large_block = preprocess_image(img, remove_lines=False, block_size=31, c=15)
+
+    assert small_block[57, 97] == 255
+    assert large_block[57, 97] == 0
 
 
 @pytest.mark.parametrize("bad_flag", ["false", 1, 0, None])
