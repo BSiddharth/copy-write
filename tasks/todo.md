@@ -117,13 +117,13 @@ Source spec: [docs/PRD.md](../docs/PRD.md)
 **Description:** Complete `crop.py` by normalizing detected word crops onto `256×64` RGB white canvases and selecting up to 5 distinct representative crops, emitting a clear warning and repeating best crops when fewer than 5 words are found.
 
 **Acceptance criteria:**
-- [ ] `normalize_word_crop` resizes a word crop preserving aspect ratio and centers it on a `256×64` RGB white (`255`) canvas.
-- [ ] `select_style_crops` returns a tuple of `(crops, boxes, warnings)` with exactly `num_crops=5` `PIL.Image.Image` crops of size `(256, 64)` in `"RGB"` mode.
-- [ ] When fewer than 5 valid words are detected, `select_style_crops` repeats the best available crops to reach 5 and records a clear warning message (and raises `ValueError` if 0 words are found).
+- [x] `normalize_word_crop` resizes a word crop preserving aspect ratio and centers it on a `256×64` RGB white (`255`) canvas.
+- [x] `select_style_crops` returns a tuple of `(crops, boxes, warnings)` with exactly `num_crops=5` `PIL.Image.Image` crops of size `(256, 64)` in `"RGB"` mode.
+- [x] When fewer than 5 valid words are detected, `select_style_crops` repeats the best available crops to reach 5 and records a clear warning message (and raises `ValueError` if 0 words are found).
 
 **Verification:**
-- [ ] Tests pass: `uv run pytest tests/test_crop.py -v`
-- [ ] Manual check: Confirm synthetic 2-word image returns 5 RGB `256×64` crops plus a non-empty warning.
+- [x] Tests pass: `uv run pytest tests/test_crop.py -v`
+- [x] Manual check: Confirm synthetic 2-word image returns 5 RGB `256×64` crops plus a non-empty warning.
 
 **Dependencies:** Task 4
 
@@ -136,8 +136,8 @@ Source spec: [docs/PRD.md](../docs/PRD.md)
 ---
 
 ## Checkpoint: Stage 1 CV Pipeline (After Tasks 2–5)
-- [ ] `uv run pytest tests/test_preprocess.py tests/test_crop.py -v` passes
-- [ ] Synthetic lined-paper image flows cleanly from `preprocess_image` → `select_style_crops` into 5 `256×64` RGB crops
+- [x] `uv run pytest tests/test_preprocess.py tests/test_crop.py -v` passes
+- [x] Synthetic lined-paper image flows cleanly from `preprocess_image` → `select_style_crops` into 5 `256×64` RGB crops
 - [ ] Review with human before proceeding
 
 ---

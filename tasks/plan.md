@@ -59,11 +59,11 @@ Detailed acceptance criteria, verification commands, dependencies, and file scop
 - [x] Task 2: Implement image loading and shadow removal
 - [x] Task 3: Implement horizontal ruled-line removal
 - [x] Task 4: Implement OpenCV word box detection
-- [ ] Task 5: Implement top-5 style crop selection
+- [x] Task 5: Implement top-5 style crop selection
 
 ### Checkpoint: Stage 1 CV Pipeline (After Tasks 2–5)
-- [ ] `uv run pytest tests/test_preprocess.py tests/test_crop.py -v` passes
-- [ ] Synthetic lined-paper photo produces 5 normalized `256×64` RGB word crops
+- [x] `uv run pytest tests/test_preprocess.py tests/test_crop.py -v` passes
+- [x] Synthetic lined-paper photo produces 5 normalized `256×64` RGB word crops
 
 ### Phase 3: Stage 3 — Layout & Stitching (FR-4)
 - [ ] Task 6: Implement word trimming and height normalization

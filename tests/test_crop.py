@@ -6,6 +6,8 @@ import pytest
 from PIL import Image
 
 from copywrite.crop import (
+    DEFAULT_CROP_PADDING,
+    DEFAULT_CROP_SIZE,
     DEFAULT_MAX_ASPECT_RATIO,
     DEFAULT_MAX_HEIGHT_RATIO,
     DEFAULT_MAX_WIDTH_RATIO,
@@ -13,9 +15,13 @@ from copywrite.crop import (
     DEFAULT_MIN_BOX_AREA,
     DEFAULT_MIN_BOX_HEIGHT,
     DEFAULT_MIN_BOX_WIDTH,
+    DEFAULT_NUM_CROPS,
     detect_word_boxes,
     filter_word_boxes,
+    normalize_word_crop,
+    select_style_crops,
 )
+from copywrite.preprocess import preprocess_image
 
 
 def _draw_synthetic_word(
@@ -287,4 +293,190 @@ def test_detect_word_boxes_validates_filter_params_upfront() -> None:
     blank = np.full((100, 200), 255, dtype=np.uint8)
     with pytest.raises(ValueError, match="min_width"):
         detect_word_boxes(blank, apply_filter=False, min_width=0)
+
+
+def test_normalize_word_crop_preserves_aspect_ratio_and_centers_on_white_rgb_canvas() -> None:
+    """normalize_word_crop scales preserving aspect ratio onto a 256x64 white RGB canvas."""
+    assert DEFAULT_CROP_SIZE == (256, 64)
+    assert DEFAULT_NUM_CROPS == 5
+    assert DEFAULT_CROP_PADDING >= 0
+
+    # Square 40x40 dark crop should scale to fit available height and center horizontally
+    crop = np.zeros((40, 40), dtype=np.uint8)
+    snapshot = crop.copy()
+
+    out = normalize_word_crop(crop, padding=4)
+
+    assert isinstance(out, Image.Image)
+    assert out.mode == "RGB"
+    assert out.size == (256, 64)
+    arr = np.asarray(out)
+    # Borders are pure white (255, 255, 255)
+    assert np.all(arr[:4, :, :] == 255)
+    assert np.all(arr[-4:, :, :] == 255)
+    assert np.all(arr[:, :90, :] == 255)
+    assert np.all(arr[:, -90:, :] == 255)
+    # Dark square should span roughly 56x56 centered around x=128, y=32
+    ink_ys, ink_xs = np.nonzero(np.any(arr < 200, axis=2))
+    ink_w = int(ink_xs.max() - ink_xs.min() + 1)
+    ink_h = int(ink_ys.max() - ink_ys.min() + 1)
+    assert abs(ink_w - 56) <= 1
+    assert abs(ink_h - 56) <= 1
+    assert abs((ink_xs.min() + ink_xs.max()) / 2.0 - 127.5) <= 1.5
+    assert abs((ink_ys.min() + ink_ys.max()) / 2.0 - 31.5) <= 1.5
+    np.testing.assert_array_equal(crop, snapshot)
+
+
+def test_normalize_word_crop_handles_wide_crops_and_pil_inputs() -> None:
+    """Wide word crops constrain by width and accept RGB/RGBA PIL images cleanly."""
+    # Very wide 400x20 dark strip should constrain by available width (248px), height ~12px
+    wide = np.zeros((20, 400, 3), dtype=np.uint8)
+    out = normalize_word_crop(wide, padding=4)
+
+    assert out.size == (256, 64)
+    assert out.mode == "RGB"
+    arr = np.asarray(out)
+    ink_ys, ink_xs = np.nonzero(np.any(arr < 200, axis=2))
+    ink_w = int(ink_xs.max() - ink_xs.min() + 1)
+    ink_h = int(ink_ys.max() - ink_ys.min() + 1)
+    assert abs(ink_w - 248) <= 1
+    assert abs(ink_h - 12) <= 1
+
+    # Transparent PIL RGBA input composites onto white
+    rgba = Image.new("RGBA", (60, 20), (0, 0, 0, 0))
+    for x in range(10, 50):
+        for y in range(5, 15):
+            rgba.putpixel((x, y), (10, 10, 10, 255))
+    pil_out = normalize_word_crop(rgba)
+    assert pil_out.size == (256, 64)
+    assert pil_out.mode == "RGB"
+    assert pil_out.getpixel((0, 0)) == (255, 255, 255)
+    assert pil_out.getpixel((128, 32)) == (10, 10, 10)
+
+
+@pytest.mark.parametrize(
+    "bad_input",
+    ["not-an-image", 123, None],
+)
+def test_normalize_word_crop_rejects_invalid_types(bad_input: object) -> None:
+    """Unsupported input types raise TypeError."""
+    with pytest.raises(TypeError):
+        normalize_word_crop(bad_input)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"target_size": (0, 64)},
+        {"target_size": (256, -1)},
+        {"padding": -1},
+        {"padding": 32},
+        {"padding": True},
+    ],
+)
+def test_normalize_word_crop_rejects_invalid_size_or_padding(kwargs: dict) -> None:
+    """Invalid target_size or oversized padding raises ValueError."""
+    crop = np.zeros((20, 40), dtype=np.uint8)
+    with pytest.raises(ValueError):
+        normalize_word_crop(crop, **kwargs)
+
+
+def test_select_style_crops_returns_five_distinct_rgb_crops_when_enough_words_exist() -> None:
+    """When >= 5 words are detected, returns 5 distinct 256x64 RGB crops and no warnings."""
+    canvas = np.full((300, 620), 255, dtype=np.uint8)
+    _draw_synthetic_word(canvas, x=25, y=40, num_letters=4)
+    _draw_synthetic_word(canvas, x=140, y=40, num_letters=5)
+    _draw_synthetic_word(canvas, x=280, y=40, num_letters=6)
+    _draw_synthetic_word(canvas, x=440, y=40, num_letters=4)
+    _draw_synthetic_word(canvas, x=30, y=140, num_letters=5)
+    _draw_synthetic_word(canvas, x=190, y=140, num_letters=6)
+    _draw_synthetic_word(canvas, x=360, y=140, num_letters=5)
+
+    crops, boxes, warnings = select_style_crops(canvas)
+
+    assert len(crops) == 5
+    assert len(boxes) == 5
+    assert len(set(boxes)) == 5
+    assert warnings == []
+    for crop in crops:
+        assert isinstance(crop, Image.Image)
+        assert crop.mode == "RGB"
+        assert crop.size == (256, 64)
+        # Each crop actually contains dark ink pixels
+        assert np.any(np.asarray(crop) < 128)
+
+
+def test_select_style_crops_repeats_best_crops_and_warns_when_fewer_than_five_words() -> None:
+    """When only 2 words exist, repeats best crops to reach 5 and emits a clear warning."""
+    canvas = np.full((200, 420), 255, dtype=np.uint8)
+    _draw_synthetic_word(canvas, x=30, y=70, num_letters=5)
+    _draw_synthetic_word(canvas, x=200, y=70, num_letters=4)
+
+    crops, boxes, warnings = select_style_crops(canvas)
+
+    assert len(crops) == 5
+    assert len(boxes) == 5
+    assert len(set(boxes)) == 2
+    assert len(warnings) == 1
+    assert "2" in warnings[0]
+    assert "5" in warnings[0]
+    for crop in crops:
+        assert isinstance(crop, Image.Image)
+        assert crop.mode == "RGB"
+        assert crop.size == (256, 64)
+    # Repeated crops are independent PIL instances
+    assert crops[0] is not crops[2]
+
+
+def test_select_style_crops_raises_value_error_when_zero_words_found() -> None:
+    """Blank page with zero detected words raises ValueError."""
+    blank = np.full((200, 400), 255, dtype=np.uint8)
+    with pytest.raises(ValueError, match="No valid word"):
+        select_style_crops(blank)
+
+
+def test_select_style_crops_validates_explicit_boxes_bounds() -> None:
+    """Explicitly passed boxes outside image bounds raise ValueError."""
+    canvas = np.full((100, 200), 255, dtype=np.uint8)
+    with pytest.raises(ValueError, match="bounds"):
+        select_style_crops(canvas, boxes=[(180, 10, 40, 20)])
+
+
+def test_stage1_end_to_end_lined_paper_photo_to_five_style_crops() -> None:
+    """Stage 1 checkpoint: synthetic lined-paper shadowed photo yields 5 normalized 256x64 RGB crops."""
+    height, width = 300, 620
+    gradient = np.linspace(125, 240, width, dtype=np.float32)
+    paper = np.tile(gradient, (height, 1))
+    rgb = np.stack([paper, paper, np.clip(paper + 4, 0, 255)], axis=2).astype(np.uint8)
+
+    # Ruled notebook lines across the full width
+    for row in (78, 79, 178, 179):
+        rgb[row, :, :] = np.clip(rgb[row, :, :].astype(np.int16) - 70, 0, 255).astype(np.uint8)
+
+    # Draw 6 words sitting on/crossing the ruled lines
+    ink_mask = np.full((height, width), 255, dtype=np.uint8)
+    _draw_synthetic_word(ink_mask, x=30, y=54, num_letters=4, letter_h=28)
+    _draw_synthetic_word(ink_mask, x=150, y=54, num_letters=5, letter_h=28)
+    _draw_synthetic_word(ink_mask, x=300, y=54, num_letters=5, letter_h=28)
+    _draw_synthetic_word(ink_mask, x=450, y=54, num_letters=4, letter_h=28)
+    _draw_synthetic_word(ink_mask, x=40, y=154, num_letters=5, letter_h=28)
+    _draw_synthetic_word(ink_mask, x=210, y=154, num_letters=5, letter_h=28)
+
+    stroke_pixels = ink_mask == 0
+    rgb[stroke_pixels] = np.clip(
+        rgb[stroke_pixels].astype(np.int16) - 105, 0, 255
+    ).astype(np.uint8)
+
+    cleaned = preprocess_image(rgb, remove_lines=True)
+    crops, boxes, warnings = select_style_crops(cleaned)
+
+    assert len(crops) == 5
+    assert len(boxes) == 5
+    assert len(set(boxes)) == 5
+    assert warnings == []
+    for crop in crops:
+        assert crop.mode == "RGB"
+        assert crop.size == (256, 64)
+        assert np.any(np.asarray(crop) < 128)
+
 

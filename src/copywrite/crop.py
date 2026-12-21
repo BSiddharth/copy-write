@@ -1,10 +1,11 @@
-"""Stage 1b word detection and bounding-box filtering utilities."""
+"""Stage 1b word detection, bounding-box filtering, and top-5 style crop selection."""
 
 from collections.abc import Sequence
 import math
 
 import cv2
 import numpy as np
+from PIL import Image
 
 BoundingBox = tuple[int, int, int, int]
 
@@ -15,9 +16,14 @@ DEFAULT_MAX_HEIGHT_RATIO: float = 0.50
 DEFAULT_MAX_WIDTH_RATIO: float = 0.85
 DEFAULT_MIN_ASPECT_RATIO: float = 0.25
 DEFAULT_MAX_ASPECT_RATIO: float = 12.0
+DEFAULT_CROP_SIZE: tuple[int, int] = (256, 64)
+DEFAULT_NUM_CROPS: int = 5
+DEFAULT_CROP_PADDING: int = 4
 
 __all__ = [
     "BoundingBox",
+    "DEFAULT_CROP_PADDING",
+    "DEFAULT_CROP_SIZE",
     "DEFAULT_MAX_ASPECT_RATIO",
     "DEFAULT_MAX_HEIGHT_RATIO",
     "DEFAULT_MAX_WIDTH_RATIO",
@@ -25,8 +31,11 @@ __all__ = [
     "DEFAULT_MIN_BOX_AREA",
     "DEFAULT_MIN_BOX_HEIGHT",
     "DEFAULT_MIN_BOX_WIDTH",
+    "DEFAULT_NUM_CROPS",
     "detect_word_boxes",
     "filter_word_boxes",
+    "normalize_word_crop",
+    "select_style_crops",
 ]
 
 
@@ -340,3 +349,190 @@ def detect_word_boxes(
         else raw_boxes
     )
     return _sort_boxes_reading_order(boxes)
+
+
+def _to_rgb_pil(crop: np.ndarray | Image.Image) -> Image.Image:
+    """Convert a numpy array or PIL image crop into an opaque RGB PIL image."""
+    if isinstance(crop, Image.Image):
+        if crop.width == 0 or crop.height == 0:
+            raise ValueError("Input PIL crop must have non-zero width and height.")
+        if crop.has_transparency_data:
+            rgba = crop.convert("RGBA")
+            bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+            return Image.alpha_composite(bg, rgba).convert("RGB")
+        return crop.convert("RGB")
+
+    if isinstance(crop, np.ndarray):
+        if crop.size == 0:
+            raise ValueError("Input numpy crop must not be empty.")
+        if crop.dtype != np.uint8:
+            raise ValueError(
+                f"Expected uint8 numpy crop array, got dtype {crop.dtype}."
+            )
+        if crop.ndim == 2:
+            rgb = cv2.cvtColor(crop, cv2.COLOR_GRAY2RGB)
+            return Image.fromarray(rgb, mode="RGB")
+        if crop.ndim == 3 and crop.shape[2] == 3:
+            return Image.fromarray(crop.copy(), mode="RGB")
+        if crop.ndim == 3 and crop.shape[2] == 4:
+            rgba = Image.fromarray(crop.copy(), mode="RGBA")
+            bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+            return Image.alpha_composite(bg, rgba).convert("RGB")
+        raise ValueError(
+            f"Expected 2D grayscale or 3D RGB/RGBA uint8 array, got shape {crop.shape}."
+        )
+
+    raise TypeError(
+        f"Expected a PIL Image or numpy array, got {type(crop).__name__}."
+    )
+
+
+def _validate_target_size_and_padding(
+    target_size: tuple[int, int], padding: int
+) -> tuple[int, int, int]:
+    """Validate target canvas (width, height) and inner padding."""
+    if not isinstance(target_size, tuple) or len(target_size) != 2:
+        raise ValueError(
+            f"target_size must be a (width, height) tuple, got {target_size!r}."
+        )
+    tw = _validate_positive_int(target_size[0], "target_size[0]")
+    th = _validate_positive_int(target_size[1], "target_size[1]")
+    if not _is_strict_int(padding) or int(padding) < 0:
+        raise ValueError(f"padding must be an integer >= 0, got {padding!r}.")
+    pad = int(padding)
+    if tw - 2 * pad < 1 or th - 2 * pad < 1:
+        raise ValueError(
+            f"padding ({pad}) leaves no room inside target_size {target_size}."
+        )
+    return tw, th, pad
+
+
+def normalize_word_crop(
+    crop: np.ndarray | Image.Image,
+    target_size: tuple[int, int] = DEFAULT_CROP_SIZE,
+    *,
+    padding: int = DEFAULT_CROP_PADDING,
+) -> Image.Image:
+    """Resize a word crop preserving aspect ratio and center it on a white RGB canvas.
+
+    DiffusionPen's style encoder expects ``256×64`` RGB single-word images on a
+    clean white background. Resizing with preserved aspect ratio prevents letter
+    stretching or crushing.
+    """
+    rgb_crop = _to_rgb_pil(crop)
+    target_w, target_h, pad = _validate_target_size_and_padding(target_size, padding)
+
+    avail_w = target_w - 2 * pad
+    avail_h = target_h - 2 * pad
+    scale = min(avail_w / rgb_crop.width, avail_h / rgb_crop.height)
+    new_w = max(1, min(avail_w, int(round(rgb_crop.width * scale))))
+    new_h = max(1, min(avail_h, int(round(rgb_crop.height * scale))))
+
+    resized = rgb_crop.resize((new_w, new_h), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGB", (target_w, target_h), (255, 255, 255))
+    offset_x = (target_w - new_w) // 2
+    offset_y = (target_h - new_h) // 2
+    canvas.paste(resized, (offset_x, offset_y))
+    return canvas
+
+
+def _score_word_box(
+    binary_img: np.ndarray,
+    box: BoundingBox,
+    ideal_aspect: float,
+) -> float:
+    """Score a word crop for style richness (favors medium-width, ink-rich intact words)."""
+    x, y, w, h = box
+    region = binary_img[y : y + h, x : x + w]
+    ink_ratio = float(np.mean(region < 128))
+    if ink_ratio <= 0.0:
+        return 0.0
+
+    # Reward healthy handwriting ink density (~5% to ~45% ink coverage)
+    if ink_ratio < 0.05:
+        density_weight = ink_ratio / 0.05
+    elif ink_ratio <= 0.45:
+        density_weight = 1.0
+    else:
+        density_weight = max(0.1, 1.0 - (ink_ratio - 0.45) / 0.55)
+
+    aspect = w / h
+    aspect_weight = 1.0 / (1.0 + abs(math.log(aspect / ideal_aspect)))
+    return float(w * h) * density_weight * aspect_weight
+
+
+def select_style_crops(
+    binary_img: np.ndarray,
+    boxes: Sequence[BoundingBox] | None = None,
+    *,
+    num_crops: int = DEFAULT_NUM_CROPS,
+    target_size: tuple[int, int] = DEFAULT_CROP_SIZE,
+    padding: int = DEFAULT_CROP_PADDING,
+) -> tuple[list[Image.Image], list[BoundingBox], list[str]]:
+    """Select and normalize ``num_crops`` representative word crops for style encoding.
+
+    Ranks detected word boxes by visual richness (area, aspect ratio near the
+    target canvas ratio, and healthy ink density), normalizes each onto a white
+    ``target_size`` RGB canvas, and returns ``(crops, selected_boxes, warnings)``
+    where ``crops`` and ``selected_boxes`` each have length ``num_crops`` in
+    1-to-1 correspondence.
+
+    If fewer than ``num_crops`` words are found, cycles the highest-scoring crops
+    to reach ``num_crops`` and appends a human-readable warning. Raises
+    ``ValueError`` if zero words are detected.
+    """
+    height, width = _validate_binary_image(binary_img)
+    count = _validate_positive_int(num_crops, "num_crops")
+    target_w, target_h, pad = _validate_target_size_and_padding(target_size, padding)
+
+    if boxes is None:
+        candidate_boxes = detect_word_boxes(binary_img)
+    else:
+        candidate_boxes = []
+        for raw_box in boxes:
+            x, y, w, h = _validate_box(raw_box)
+            if x + w > width or y + h > height:
+                raise ValueError(
+                    f"Bounding box {raw_box} exceeds image bounds ({width}x{height})."
+                )
+            candidate_boxes.append((x, y, w, h))
+
+    if not candidate_boxes:
+        raise ValueError(
+            "No valid word regions detected in the preprocessed image."
+        )
+
+    ideal_aspect = max(1.0, (target_w / target_h) * 0.75)
+    scored = sorted(
+        enumerate(candidate_boxes),
+        key=lambda item: (-_score_word_box(binary_img, item[1], ideal_aspect), item[0]),
+    )
+    ranked_boxes = [box for _, box in scored[:count]]
+
+    distinct_crops = [
+        normalize_word_crop(
+            binary_img[y : y + h, x : x + w],
+            target_size=(target_w, target_h),
+            padding=pad,
+        )
+        for (x, y, w, h) in ranked_boxes
+    ]
+
+    warnings: list[str] = []
+    if len(ranked_boxes) < count:
+        warnings.append(
+            f"Only {len(ranked_boxes)} word(s) detected (recommended: {count}); "
+            f"repeated best crop(s) to reach {count} style samples."
+        )
+        crops: list[Image.Image] = []
+        selected_boxes: list[BoundingBox] = []
+        for idx in range(count):
+            src_idx = idx % len(distinct_crops)
+            crops.append(distinct_crops[src_idx].copy())
+            selected_boxes.append(ranked_boxes[src_idx])
+    else:
+        crops = distinct_crops
+        selected_boxes = ranked_boxes
+
+    return crops, selected_boxes, warnings
+
