@@ -94,13 +94,13 @@ Source spec: [docs/PRD.md](../docs/PRD.md)
 **Description:** Create Stage 1b word segmentation in `crop.py` using OpenCV morphological dilation and contour extraction to locate candidate word bounding boxes and filter out noise specks and multi-line blobs.
 
 **Acceptance criteria:**
-- [ ] `detect_word_boxes` takes a 2D binary image and returns `(x, y, w, h)` bounding boxes sorted in reading order (top-to-bottom, left-to-right).
-- [ ] `filter_word_boxes` drops tiny noise specks and overly tall multi-line or margin-artifact blobs using configurable min/max size and aspect-ratio heuristics.
-- [ ] Synthetic multi-word image tests confirm each distinct word is detected as a separate box and noise dots are ignored.
+- [x] `detect_word_boxes` takes a 2D binary image and returns `(x, y, w, h)` bounding boxes sorted in reading order (top-to-bottom, left-to-right).
+- [x] `filter_word_boxes` drops tiny noise specks and overly tall multi-line or margin-artifact blobs using configurable min/max size and aspect-ratio heuristics.
+- [x] Synthetic multi-word image tests confirm each distinct word is detected as a separate box and noise dots are ignored.
 
 **Verification:**
-- [ ] Tests pass: `uv run pytest tests/test_crop.py -v`
-- [ ] Manual check: Confirm reading-order sorting on a 2-line synthetic paragraph image.
+- [x] Tests pass: `uv run pytest tests/test_crop.py -v`
+- [x] Manual check: Confirm reading-order sorting on a 2-line synthetic paragraph image.
 
 **Dependencies:** Task 3
 

@@ -58,7 +58,7 @@ Detailed acceptance criteria, verification commands, dependencies, and file scop
 ### Phase 2: Stage 1 — Preprocessing & Word Cropping (FR-1, FR-2)
 - [x] Task 2: Implement image loading and shadow removal
 - [x] Task 3: Implement horizontal ruled-line removal
-- [ ] Task 4: Implement OpenCV word box detection
+- [x] Task 4: Implement OpenCV word box detection
 - [ ] Task 5: Implement top-5 style crop selection
 
 ### Checkpoint: Stage 1 CV Pipeline (After Tasks 2–5)
