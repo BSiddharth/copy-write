@@ -8,7 +8,12 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from copywrite.pipeline import PipelineConfig, PipelineResult, run_pipeline
+from copywrite.pipeline import (
+    PipelineConfig,
+    PipelineResult,
+    build_debug_panel,
+    run_pipeline,
+)
 from copywrite.synthesizer import tokenize_goal_text
 
 
@@ -211,3 +216,61 @@ def test_run_pipeline_validates_inputs_early() -> None:
 
     with pytest.raises(TypeError, match="PipelineConfig"):
         run_pipeline(photo, "Hello", synth, config="bad")  # type: ignore[arg-type]
+
+
+def test_run_pipeline_populates_debug_panel_only_when_requested() -> None:
+    """run_pipeline skips debug_panel by default and populates an RGB image when enabled."""
+    photo = _make_synthetic_lined_photo(num_words=6)
+    synth = _FakeSynthesizer()
+
+    without_panel = run_pipeline(
+        photo,
+        "Hello CopyWrite",
+        synth,
+        config=PipelineConfig(include_debug_panel=False),
+    )
+    assert without_panel.debug_panel is None
+
+    with_panel = run_pipeline(
+        photo,
+        "Hello CopyWrite",
+        synth,
+        config=PipelineConfig(include_debug_panel=True),
+    )
+    assert isinstance(with_panel.debug_panel, Image.Image)
+    assert with_panel.debug_panel.mode == "RGB"
+    assert with_panel.debug_panel.width >= 1000
+    assert with_panel.debug_panel.height >= 500
+    arr = np.asarray(with_panel.debug_panel)
+    # Panel contains both white background and rendered non-white titles/boxes/crops
+    assert np.any(arr == 255)
+    assert np.any(arr < 150)
+
+
+def test_build_debug_panel_draws_boxes_and_renders_with_warnings() -> None:
+    """build_debug_panel renders cleanly on headless Agg canvas including warning state."""
+    photo = _make_synthetic_lined_photo(num_words=2)
+    synth = _FakeSynthesizer()
+    result = run_pipeline(photo, "Two words", synth)
+    assert len(result.warnings) == 1
+
+    panel = build_debug_panel(result, dpi=100)
+
+    assert isinstance(panel, Image.Image)
+    assert panel.mode == "RGB"
+    assert panel.size == (1500, 800)
+
+
+def test_build_debug_panel_and_config_validate_inputs() -> None:
+    """Invalid include_debug_panel, result type, or dpi raise clear errors."""
+    with pytest.raises(TypeError, match="include_debug_panel"):
+        PipelineConfig(include_debug_panel="yes")  # type: ignore[arg-type]
+
+    with pytest.raises(TypeError, match="PipelineResult"):
+        build_debug_panel("not-a-result")  # type: ignore[arg-type]
+
+    photo = _make_synthetic_lined_photo(num_words=5)
+    result = run_pipeline(photo, "Hello", _FakeSynthesizer())
+    with pytest.raises(ValueError, match="dpi"):
+        build_debug_panel(result, dpi=10)
+

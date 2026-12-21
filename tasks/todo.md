@@ -273,13 +273,13 @@ Source spec: [docs/PRD.md](../docs/PRD.md)
 **Description:** Add `build_debug_panel(result: PipelineResult) -> PIL.Image.Image` in `pipeline.py` to render the 5-stage visual inspection strip (`Original → Cleaned → Detected Boxes → Top 5 Style Crops → Final Output`) for learning and debugging.
 
 **Acceptance criteria:**
-- [ ] `build_debug_panel` draws detected bounding boxes on the cleaned image and composes all 5 stages with clear titles into a single RGB `PIL.Image.Image`.
-- [ ] `run_pipeline` optionally populates `result.debug_panel` when `config.include_debug_panel=True` and skips it when `False`.
-- [ ] Unit test verifies `build_debug_panel` returns a non-empty RGB image of expected dimensions without requiring a display server (uses non-interactive `Agg` backend if matplotlib is used).
+- [x] `build_debug_panel` draws detected bounding boxes on the cleaned image and composes all 5 stages with clear titles into a single RGB `PIL.Image.Image`.
+- [x] `run_pipeline` optionally populates `result.debug_panel` when `config.include_debug_panel=True` and skips it when `False`.
+- [x] Unit test verifies `build_debug_panel` returns a non-empty RGB image of expected dimensions without requiring a display server (uses non-interactive `Agg` backend if matplotlib is used).
 
 **Verification:**
-- [ ] Tests pass: `uv run pytest tests/test_pipeline.py -v`
-- [ ] Manual check: Save a debug panel from the mocked test to a temporary path (outside git) and inspect layout readability.
+- [x] Tests pass: `uv run pytest tests/test_pipeline.py -v`
+- [x] Manual check: Save a debug panel from the mocked test to a temporary path (outside git) and inspect layout readability.
 
 **Dependencies:** Task 10
 
@@ -292,9 +292,9 @@ Source spec: [docs/PRD.md](../docs/PRD.md)
 ---
 
 ## Checkpoint: Full Local Pipeline (After Tasks 8–11)
-- [ ] Full test suite passes on CPU: `uv run pytest -v`
-- [ ] Zero GPU packages or Hugging Face downloads needed for local tests
-- [ ] Mocked end-to-end pipeline produces both output PNG and 5-stage debug panel
+- [x] Full test suite passes on CPU: `uv run pytest -v`
+- [x] Zero GPU packages or Hugging Face downloads needed for local tests
+- [x] Mocked end-to-end pipeline produces both output PNG and 5-stage debug panel
 - [ ] Review with human before proceeding
 
 ---

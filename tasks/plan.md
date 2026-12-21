@@ -77,11 +77,11 @@ Detailed acceptance criteria, verification commands, dependencies, and file scop
 - [x] Task 8: Define synthesizer config and input validation
 - [x] Task 9: Implement standalone DiffusionPen inference engine
 - [x] Task 10: Implement end-to-end pipeline orchestration
-- [ ] Task 11: Implement debug visualization panel
+- [x] Task 11: Implement debug visualization panel
 
 ### Checkpoint: Full Local Pipeline (After Tasks 8–11)
-- [ ] Full `uv run pytest -v` suite passes on CPU with zero GPU/HF downloads
-- [ ] Mocked end-to-end pipeline produces output PNG and 5-stage debug panel
+- [x] Full `uv run pytest -v` suite passes on CPU with zero GPU/HF downloads
+- [x] Mocked end-to-end pipeline produces output PNG and 5-stage debug panel
 
 ### Phase 5: Colab Pro Demo, Validation & Docs (FR-6)
 - [ ] Task 12: Create Colab Pro Gradio demo notebook
