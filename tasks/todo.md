@@ -204,13 +204,13 @@ Source spec: [docs/PRD.md](../docs/PRD.md)
 **Description:** Create the CPU-safe foundation of `synthesizer.py`: `SynthesisConfig` dataclass, input validation for style crops and goal text, word tokenization, and lazy GPU dependency checks so importing the module never requires `torch` or `diffusers`.
 
 **Acceptance criteria:**
-- [ ] `SynthesisConfig` exposes `num_steps: int = 50`, `seed: int | None = 42`, `writer_label: int | None = None`, `diffusionpen_repo_dir: Path | None`, and `device: str = "cuda"`.
-- [ ] Validation functions reject empty/non-English-whitespace-only goal text, `num_steps <= 0`, or style crop lists whose count != 5 or size != `(256, 64)`.
-- [ ] `import copywrite.synthesizer` succeeds on a CPU-only machine with zero `torch`/`diffusers` imports at module load time.
+- [x] `SynthesisConfig` exposes `num_steps: int = 50`, `seed: int | None = 42`, `writer_label: int | None = None`, `diffusionpen_repo_dir: Path | None`, and `device: str = "cuda"`.
+- [x] Validation functions reject empty/non-English-whitespace-only goal text, `num_steps <= 0`, or style crop lists whose count != 5 or size != `(256, 64)`.
+- [x] `import copywrite.synthesizer` succeeds on a CPU-only machine with zero `torch`/`diffusers` imports at module load time.
 
 **Verification:**
-- [ ] Tests pass: `uv run pytest tests/test_synthesizer.py -v`
-- [ ] Manual check: Verify `sys.modules` does not contain `torch` after `import copywrite.synthesizer`.
+- [x] Tests pass: `uv run pytest tests/test_synthesizer.py -v`
+- [x] Manual check: Verify `sys.modules` does not contain `torch` after `import copywrite.synthesizer`.
 
 **Dependencies:** Task 1
 

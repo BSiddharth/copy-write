@@ -74,7 +74,7 @@ Detailed acceptance criteria, verification commands, dependencies, and file scop
 - [x] Multi-word wrapping and edge cases (empty, single word, oversized word) verified
 
 ### Phase 4: Stage 2 — Synthesizer & Pipeline Orchestration (FR-3, FR-5)
-- [ ] Task 8: Define synthesizer config and input validation
+- [x] Task 8: Define synthesizer config and input validation
 - [ ] Task 9: Implement standalone DiffusionPen inference engine
 - [ ] Task 10: Implement end-to-end pipeline orchestration
 - [ ] Task 11: Implement debug visualization panel
