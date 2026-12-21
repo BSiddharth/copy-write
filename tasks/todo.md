@@ -250,13 +250,13 @@ Source spec: [docs/PRD.md](../docs/PRD.md)
 **Description:** Create `pipeline.py` with `PipelineConfig`, `PipelineResult`, and `run_pipeline` to connect `preprocess` → `crop` → `synthesizer` → `layout`, accepting an injectable synthesizer so the full flow is testable on CPU with a fake synthesizer.
 
 **Acceptance criteria:**
-- [ ] `run_pipeline(photo, goal_text, synthesizer, config)` executes all four stages in order and returns a `PipelineResult` containing `original`, `cleaned`, `boxes`, `style_crops`, `generated_words`, `output`, and `warnings`.
-- [ ] `remove_lines`, `seed`, `num_steps`, and layout options are configurable via `PipelineConfig`.
-- [ ] End-to-end CPU test in `tests/test_pipeline.py` runs `run_pipeline` on a synthetic lined-paper image with a fake synthesizer and verifies output PNG and propagated warnings.
+- [x] `run_pipeline(photo, goal_text, synthesizer, config)` executes all four stages in order and returns a `PipelineResult` containing `original`, `cleaned`, `boxes`, `style_crops`, `generated_words`, `output`, and `warnings`.
+- [x] `remove_lines`, `seed`, `num_steps`, and layout options are configurable via `PipelineConfig`.
+- [x] End-to-end CPU test in `tests/test_pipeline.py` runs `run_pipeline` on a synthetic lined-paper image with a fake synthesizer and verifies output PNG and propagated warnings.
 
 **Verification:**
-- [ ] Tests pass: `uv run pytest tests/test_pipeline.py -v`
-- [ ] Manual check: Verify `run_pipeline` works with both `remove_lines=True` and `remove_lines=False`.
+- [x] Tests pass: `uv run pytest tests/test_pipeline.py -v`
+- [x] Manual check: Verify `run_pipeline` works with both `remove_lines=True` and `remove_lines=False`.
 
 **Dependencies:** Tasks 5, 7, 9
 
