@@ -11,12 +11,14 @@ SUPPORTED_EXTENSIONS: frozenset[str] = frozenset({".jpg", ".jpeg", ".png"})
 DEFAULT_ADAPTIVE_BLOCK_SIZE: int = 31
 DEFAULT_ADAPTIVE_C: int = 15
 DEFAULT_MIN_LINE_RATIO: float = 0.25
+DEFAULT_MAX_LINE_ANGLE: float = 10.0
 _MIN_LINE_KERNEL_WIDTH: int = 15
 ImageInput = str | Path | Image.Image | np.ndarray
 
 __all__ = [
     "DEFAULT_ADAPTIVE_BLOCK_SIZE",
     "DEFAULT_ADAPTIVE_C",
+    "DEFAULT_MAX_LINE_ANGLE",
     "DEFAULT_MIN_LINE_RATIO",
     "ImageInput",
     "SUPPORTED_EXTENSIONS",
@@ -176,16 +178,34 @@ def _validate_min_line_ratio(min_line_ratio: float) -> float:
     return float(min_line_ratio)
 
 
+def _validate_max_line_angle(max_line_angle: float) -> float:
+    """Validate that max_line_angle is a finite real number in [0, 45] degrees."""
+    if (
+        not isinstance(max_line_angle, (int, float))
+        or isinstance(max_line_angle, bool)
+        or not math.isfinite(max_line_angle)
+        or not (0.0 <= max_line_angle <= 45.0)
+    ):
+        raise ValueError(
+            f"max_line_angle must be a finite number in [0, 45], got {max_line_angle!r}."
+        )
+    return float(max_line_angle)
+
+
 def remove_horizontal_lines(
     binary_img: np.ndarray,
     min_line_ratio: float = DEFAULT_MIN_LINE_RATIO,
+    *,
+    max_line_angle: float = DEFAULT_MAX_LINE_ANGLE,
 ) -> np.ndarray:
-    """Suppress ruled notebook lines using horizontal morphological opening.
+    """Suppress ruled notebook lines using morphological opening and tilted Hough detection.
 
-    Inverts dark ink to foreground white, isolates horizontal runs at least
-    ``max(15, int(width * min_line_ratio))`` pixels wide, and subtracts them so
-    vertical and short horizontal letter strokes stay intact. Explicit reflected
-    anchors and zero borders prevent even-kernel shifts and edge-stroke loss.
+    First applies exact horizontal morphological opening to strip unbroken 0-degree
+    lines at least ``max(15, int(width * min_line_ratio))`` pixels wide. When
+    ``max_line_angle > 0``, follows with a Probabilistic Hough pass over the
+    residual ink to catch slightly tilted or micro-broken phone-camera ruled
+    lines (within ``±max_line_angle`` degrees) while preserving taller crossing
+    vertical letter strokes via vertical morphological protection.
     """
     if not isinstance(binary_img, np.ndarray):
         raise TypeError(f"Expected a numpy array, got {type(binary_img).__name__}.")
@@ -200,8 +220,9 @@ def remove_horizontal_lines(
             f"Expected uint8 binary image array, got dtype {binary_img.dtype}."
         )
     ratio = _validate_min_line_ratio(min_line_ratio)
+    max_angle = _validate_max_line_angle(max_line_angle)
 
-    _, width = binary_img.shape
+    height, width = binary_img.shape
     kernel_width = max(_MIN_LINE_KERNEL_WIDTH, int(width * ratio))
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (kernel_width, 1))
     erode_anchor = (kernel_width // 2, 0)
@@ -222,6 +243,54 @@ def remove_horizontal_lines(
         borderValue=0,
     )
     cleaned_inv = cv2.subtract(inv, lines)
+
+    if max_angle > 0.0 and np.any(cleaned_inv):
+        max_line_h = max(5, min(11, int(round(height * 0.012)) | 1))
+        vert_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (1, max_line_h))
+        thick_strokes = cv2.morphologyEx(
+            cleaned_inv,
+            cv2.MORPH_OPEN,
+            vert_kernel,
+            borderType=cv2.BORDER_CONSTANT,
+            borderValue=0,
+        )
+        thin_ink = cv2.subtract(cleaned_inv, thick_strokes)
+
+        max_gap = min(20, max(0, kernel_width // 15))
+        detected = cv2.HoughLinesP(
+            cleaned_inv,
+            rho=1,
+            theta=np.pi / 720,
+            threshold=kernel_width,
+            minLineLength=kernel_width,
+            maxLineGap=max_gap,
+        )
+        if detected is not None:
+            hough_mask = np.zeros_like(cleaned_inv)
+            has_tilted_lines = False
+            for seg in detected.reshape(-1, 4):
+                x1, y1, x2, y2 = (int(v) for v in seg)
+                dx = x2 - x1
+                dy = y2 - y1
+                if dx == 0:
+                    continue
+                angle_deg = abs(math.degrees(math.atan2(dy, dx)))
+                if angle_deg <= max_angle:
+                    slope = dy / dx
+                    y_left = int(round(y1 - slope * x1))
+                    y_right = int(round(y1 + slope * (width - 1 - x1)))
+                    cv2.line(
+                        hough_mask,
+                        (0, y_left),
+                        (width - 1, y_right),
+                        255,
+                        thickness=max_line_h,
+                    )
+                    has_tilted_lines = True
+            if has_tilted_lines:
+                tilted_lines = cv2.bitwise_and(thin_ink, hough_mask)
+                cleaned_inv = cv2.subtract(cleaned_inv, tilted_lines)
+
     return cv2.bitwise_not(cleaned_inv)
 
 
@@ -232,6 +301,7 @@ def preprocess_image(
     block_size: int = DEFAULT_ADAPTIVE_BLOCK_SIZE,
     c: float = DEFAULT_ADAPTIVE_C,
     min_line_ratio: float = DEFAULT_MIN_LINE_RATIO,
+    max_line_angle: float = DEFAULT_MAX_LINE_ANGLE,
 ) -> np.ndarray:
     """Run Stage 1a preprocessing: load, grayscale, adaptive threshold, and optional line removal.
 
@@ -243,9 +313,14 @@ def preprocess_image(
             f"remove_lines must be a bool, got {type(remove_lines).__name__}."
         )
     _validate_min_line_ratio(min_line_ratio)
+    _validate_max_line_angle(max_line_angle)
     loaded = load_image(image)
     gray = to_grayscale(loaded)
     binary = binarize_adaptive(gray, block_size=block_size, c=c)
     if remove_lines:
-        return remove_horizontal_lines(binary, min_line_ratio=min_line_ratio)
+        return remove_horizontal_lines(
+            binary,
+            min_line_ratio=min_line_ratio,
+            max_line_angle=max_line_angle,
+        )
     return binary

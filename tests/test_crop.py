@@ -435,6 +435,30 @@ def test_select_style_crops_raises_value_error_when_zero_words_found() -> None:
         select_style_crops(blank)
 
 
+def test_select_style_crops_penalizes_tall_multiline_merged_outlier() -> None:
+    """When 5 clean single-line words exist alongside a tall 2-line merge, single words win."""
+    canvas = np.full((420, 720), 255, dtype=np.uint8)
+    clean_boxes = [
+        _draw_synthetic_word(canvas, x=30, y=40, num_letters=6, letter_h=30),
+        _draw_synthetic_word(canvas, x=180, y=40, num_letters=6, letter_h=30),
+        _draw_synthetic_word(canvas, x=330, y=40, num_letters=6, letter_h=30),
+        _draw_synthetic_word(canvas, x=480, y=40, num_letters=6, letter_h=30),
+        _draw_synthetic_word(canvas, x=30, y=140, num_letters=6, letter_h=30),
+    ]
+    # Simulate a tall 2-line merged blob (height=110 vs median=30) with similar width
+    _draw_synthetic_word(canvas, x=300, y=220, num_letters=6, letter_h=30)
+    _draw_synthetic_word(canvas, x=300, y=300, num_letters=6, letter_h=30)
+    canvas[250:300, 340:344] = 0  # touching descender connecting the two lines
+    merged_box = (300, 220, 75, 110)
+
+    all_boxes = clean_boxes + [merged_box]
+    _, selected_boxes, warnings = select_style_crops(canvas, boxes=all_boxes)
+
+    assert warnings == []
+    assert merged_box not in selected_boxes
+    assert set(selected_boxes) == set(clean_boxes)
+
+
 def test_select_style_crops_validates_explicit_boxes_bounds() -> None:
     """Explicitly passed boxes outside image bounds raise ValueError."""
     canvas = np.full((100, 200), 255, dtype=np.uint8)

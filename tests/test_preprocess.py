@@ -535,6 +535,47 @@ def test_remove_horizontal_lines_enforces_15px_minimum_kernel_floor() -> None:
     assert np.sum(out[25, 5:20] == 0) == 0
 
 
+def test_remove_horizontal_lines_erases_tilted_and_micro_broken_ruled_lines() -> None:
+    """Slightly tilted phone-camera ruled lines and thin broken rules are erased while keeping strokes."""
+    import cv2
+
+    height, width = 300, 800
+    binary = np.full((height, width), 255, dtype=np.uint8)
+
+    # Draw two thin ruled lines tilted by ~-1.5 deg and ~+2.0 deg (realistic phone photo skew)
+    line_mask = np.zeros((height, width), dtype=np.uint8)
+    cv2.line(line_mask, (0, 100), (width - 1, 79), 255, thickness=2)
+    cv2.line(line_mask, (0, 200), (width - 1, 228), 255, thickness=2)
+    # Add small 2px binarization breaks along the ruled lines
+    line_mask[:, 250:252] = 0
+    line_mask[:, 520:522] = 0
+    binary[line_mask > 0] = 0
+
+    # Draw vertical letter strokes crossing both tilted lines
+    stroke_mask = np.zeros((height, width), dtype=bool)
+    stroke_mask[60:140, 120:126] = True
+    stroke_mask[60:140, 400:406] = True
+    stroke_mask[175:255, 300:306] = True
+    binary[stroke_mask] = 0
+
+    out = remove_horizontal_lines(binary)
+
+    line_only = (line_mask > 0) & ~stroke_mask
+    # Vast majority (>95%) of tilted ruled-line pixels outside letter strokes must be removed
+    remaining_line_ratio = float(np.mean(out[line_only] == 0))
+    assert remaining_line_ratio < 0.05
+    # Crossing vertical letter strokes remain completely intact (even across the intersection!)
+    assert np.all(out[stroke_mask] == 0)
+
+
+@pytest.mark.parametrize("bad_angle", [-1.0, 50.0, True, "10", float("nan"), float("inf")])
+def test_remove_horizontal_lines_rejects_invalid_max_line_angle(bad_angle: object) -> None:
+    """max_line_angle must be a finite real number in [0, 45]."""
+    img = np.full((40, 200), 255, dtype=np.uint8)
+    with pytest.raises(ValueError, match="max_line_angle"):
+        remove_horizontal_lines(img, max_line_angle=bad_angle)  # type: ignore[arg-type]
+
+
 def test_remove_horizontal_lines_blank_white_image_stays_white() -> None:
     """An all-white binary image remains pure white after line suppression."""
     blank = np.full((64, 128), 255, dtype=np.uint8)

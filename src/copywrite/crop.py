@@ -440,8 +440,9 @@ def _score_word_box(
     binary_img: np.ndarray,
     box: BoundingBox,
     ideal_aspect: float,
+    median_height: float | None = None,
 ) -> float:
-    """Score a word crop for style richness (favors medium-width, ink-rich intact words)."""
+    """Score a word crop for style richness (favors medium-width, ink-rich single words)."""
     x, y, w, h = box
     region = binary_img[y : y + h, x : x + w]
     ink_ratio = float(np.mean(region < 128))
@@ -458,7 +459,12 @@ def _score_word_box(
 
     aspect = w / h
     aspect_weight = 1.0 / (1.0 + abs(math.log(aspect / ideal_aspect)))
-    return float(w * h) * density_weight * aspect_weight
+    score = float(w * h) * density_weight * aspect_weight
+
+    # Downweight occasional multi-line merges (e.g., descender touching line below)
+    if median_height is not None and median_height > 0.0 and h > 1.75 * median_height:
+        score *= (median_height / h) ** 3
+    return score
 
 
 def select_style_crops(
@@ -472,10 +478,10 @@ def select_style_crops(
     """Select and normalize ``num_crops`` representative word crops for style encoding.
 
     Ranks detected word boxes by visual richness (area, aspect ratio near the
-    target canvas ratio, and healthy ink density), normalizes each onto a white
-    ``target_size`` RGB canvas, and returns ``(crops, selected_boxes, warnings)``
-    where ``crops`` and ``selected_boxes`` each have length ``num_crops`` in
-    1-to-1 correspondence.
+    target canvas ratio, healthy ink density, and single-line height consistency),
+    normalizes each onto a white ``target_size`` RGB canvas, and returns
+    ``(crops, selected_boxes, warnings)`` where ``crops`` and ``selected_boxes``
+    each have length ``num_crops`` in 1-to-1 correspondence.
 
     If fewer than ``num_crops`` words are found, cycles the highest-scoring crops
     to reach ``num_crops`` and appends a human-readable warning. Raises
@@ -503,9 +509,17 @@ def select_style_crops(
         )
 
     ideal_aspect = max(1.0, (target_w / target_h) * 0.75)
+    median_height = (
+        float(np.median([box[3] for box in candidate_boxes]))
+        if len(candidate_boxes) >= 3
+        else None
+    )
     scored = sorted(
         enumerate(candidate_boxes),
-        key=lambda item: (-_score_word_box(binary_img, item[1], ideal_aspect), item[0]),
+        key=lambda item: (
+            -_score_word_box(binary_img, item[1], ideal_aspect, median_height),
+            item[0],
+        ),
     )
     ranked_boxes = [box for _, box in scored[:count]]
 
