@@ -84,7 +84,7 @@ Detailed acceptance criteria, verification commands, dependencies, and file scop
 - [x] Mocked end-to-end pipeline produces output PNG and 5-stage debug panel
 
 ### Phase 5: Colab Pro Demo, Validation & Docs (FR-6)
-- [ ] Task 12: Create Colab Pro Gradio demo notebook
+- [x] Task 12: Create Colab Pro Gradio demo notebook
 - [ ] Task 13: Validate on Colab Pro and lock defaults
 - [ ] Task 14: Write portfolio README with stage notes
 

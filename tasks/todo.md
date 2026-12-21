@@ -306,13 +306,13 @@ Source spec: [docs/PRD.md](../docs/PRD.md)
 **Description:** Build `notebooks/copywrite_demo.ipynb` so a fresh Colab Pro GPU runtime can install `copywrite`, clone `koninik/DiffusionPen`, load checkpoints, and launch a Gradio UI (photo upload, goal text, `remove_lines` toggle, debug panel toggle, `seed`, `num_steps`, and PNG download).
 
 **Acceptance criteria:**
-- [ ] Notebook installs deps via `!pip install -q -e ".[colab]"` and clones `koninik/DiffusionPen` without hardcoded local paths or required secrets.
-- [ ] Gradio interface exposes photo upload, goal text input, `remove_lines` checkbox, debug view checkbox, `seed` and `num_steps` controls, output PNG preview + download, and warning display.
-- [ ] Notebook includes a concise non-Gradio quick-test cell for direct inspection of `PipelineResult` and `debug_panel`.
+- [x] Notebook installs deps via `!pip install -q -e ".[colab]"` and clones `koninik/DiffusionPen` without hardcoded local paths or required secrets.
+- [x] Gradio interface exposes photo upload, goal text input, `remove_lines` checkbox, debug view checkbox, `seed` and `num_steps` controls, output PNG preview + download, and warning display.
+- [x] Notebook includes a concise non-Gradio quick-test cell for direct inspection of `PipelineResult` and `debug_panel`.
 
 **Verification:**
-- [ ] Tests pass: `uv run pytest -v` (confirm repo stays green)
-- [ ] Manual check: Validate notebook JSON parses cleanly (`python -m json.tool notebooks/copywrite_demo.ipynb`) and contains zero hardcoded local paths or tokens.
+- [x] Tests pass: `uv run pytest -v` (confirm repo stays green)
+- [x] Manual check: Validate notebook JSON parses cleanly (`python -m json.tool notebooks/copywrite_demo.ipynb`) and contains zero hardcoded local paths or tokens.
 
 **Dependencies:** Task 11
 
