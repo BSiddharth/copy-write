@@ -67,11 +67,11 @@ Detailed acceptance criteria, verification commands, dependencies, and file scop
 
 ### Phase 3: Stage 3 — Layout & Stitching (FR-4)
 - [x] Task 6: Implement word trimming and height normalization
-- [ ] Task 7: Implement multi-line word wrapping canvas
+- [x] Task 7: Implement multi-line word wrapping canvas
 
 ### Checkpoint: Stage 3 Layout (After Tasks 6–7)
-- [ ] `uv run pytest tests/test_layout.py -v` passes
-- [ ] Multi-word wrapping and edge cases (empty, single word, oversized word) verified
+- [x] `uv run pytest tests/test_layout.py -v` passes
+- [x] Multi-word wrapping and edge cases (empty, single word, oversized word) verified
 
 ### Phase 4: Stage 2 — Synthesizer & Pipeline Orchestration (FR-3, FR-5)
 - [ ] Task 8: Define synthesizer config and input validation

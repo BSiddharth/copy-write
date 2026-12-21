@@ -5,9 +5,14 @@ import pytest
 from PIL import Image
 
 from copywrite.layout import (
+    DEFAULT_LINE_SPACING,
+    DEFAULT_MARGIN,
+    DEFAULT_MAX_WIDTH,
     DEFAULT_TARGET_HEIGHT,
     DEFAULT_TRIM_PADDING,
     DEFAULT_WHITE_THRESHOLD,
+    DEFAULT_WORD_SPACING,
+    layout_words,
     normalize_word_height,
     trim_whitespace,
 )
@@ -168,3 +173,123 @@ def test_normalize_word_height_rejects_invalid_inputs() -> None:
     for bad_height in (0, -10, True, 64.5):
         with pytest.raises(ValueError, match="target_height"):
             normalize_word_height(img, target_height=bad_height)  # type: ignore[arg-type]
+
+
+def test_layout_words_wraps_multi_line_and_computes_exact_canvas_dimensions() -> None:
+    """Words wrap onto new lines when exceeding max_width - 2 * margin and keep white margins."""
+    assert DEFAULT_MAX_WIDTH > 0
+    assert DEFAULT_WORD_SPACING >= 0
+    assert DEFAULT_LINE_SPACING >= 0
+    assert DEFAULT_MARGIN >= 0
+
+    # 5 words each 80px ink wide inside 200x64 canvases (trim_padding=0 -> trimmed width 80)
+    words = [_make_padded_word((200, 64), (40, 12, 120, 52)) for _ in range(5)]
+
+    # max_width=240, margin=20 -> available_width=200
+    # 2 words per line: 80 + 20 + 80 = 180 <= 200; 3rd word would be 280 > 200 -> 3 lines (2, 2, 1)
+    canvas = layout_words(
+        words,
+        max_width=240,
+        word_spacing=20,
+        line_spacing=15,
+        margin=20,
+        target_height=64,
+        trim_padding=0,
+    )
+
+    assert isinstance(canvas, Image.Image)
+    assert canvas.mode == "RGB"
+    # Widest line is 180px + 2*20 margin = 220px
+    assert canvas.width == 220
+    # 3 lines * 64 + 2 gaps * 15 + 2*20 margin = 192 + 30 + 40 = 262px
+    assert canvas.height == 262
+
+    arr = np.asarray(canvas)
+    # Outer margins are pure white
+    assert np.all(arr[:20, :, :] == 255)
+    assert np.all(arr[-20:, :, :] == 255)
+    assert np.all(arr[:, :20, :] == 255)
+    assert np.all(arr[:, -20:, :] == 255)
+    # Horizontal gap between word 1 and word 2 on line 1 (x=100..120) is pure white
+    assert np.all(arr[20:84, 100:120, :] == 255)
+    # Vertical line spacing between line 1 and line 2 (y=84..99) is pure white
+    assert np.all(arr[84:99, :, :] == 255)
+    # Ink exists on all 3 expected line bands
+    assert np.any(arr[20:84, 20:100] < 128)
+    assert np.any(arr[99:163, 120:200] < 128)
+    assert np.any(arr[178:242, 20:100] < 128)
+    # Line 3 only has 1 word, so right side of line 3 is pure white
+    assert np.all(arr[178:242, 100:, :] == 255)
+
+
+def test_layout_words_single_word_and_height_proportionality() -> None:
+    """Single word renders cleanly and multi-line height grows proportionally with line_spacing."""
+    w1 = _make_padded_word((160, 64), (30, 10, 110, 54))
+    w2 = _make_padded_word((160, 64), (30, 10, 110, 54))
+
+    one_line = layout_words(
+        [w1],
+        max_width=300,
+        word_spacing=20,
+        line_spacing=25,
+        margin=30,
+        target_height=50,
+        trim_padding=0,
+    )
+    two_lines = layout_words(
+        [w1, w2],
+        max_width=140,  # available=80; single word width ~62 -> 2nd word wraps
+        word_spacing=20,
+        line_spacing=25,
+        margin=30,
+        target_height=50,
+        trim_padding=0,
+    )
+
+    assert one_line.height == 2 * 30 + 50
+    assert two_lines.height == one_line.height + 50 + 25
+
+
+def test_layout_words_places_oversized_single_word_on_own_line_without_hanging() -> None:
+    """A single word wider than max_width - 2 * margin is placed intact on its own line."""
+    small = _make_padded_word((100, 64), (10, 10, 60, 54))    # 50px ink
+    huge = _make_padded_word((400, 64), (20, 10, 320, 54))    # 300px ink (> available=160)
+    tail = _make_padded_word((100, 64), (10, 10, 60, 54))     # 50px ink
+
+    canvas = layout_words(
+        [small, huge, tail],
+        max_width=200,
+        word_spacing=20,
+        line_spacing=10,
+        margin=20,
+        target_height=64,
+        trim_padding=0,
+    )
+
+    # 3 lines: [small], [huge], [tail]
+    assert canvas.width == 300 + 40
+    assert canvas.height == 2 * 20 + 3 * 64 + 2 * 10
+
+
+def test_layout_words_rejects_empty_list_and_invalid_parameters() -> None:
+    """Empty word list, non-sequence image, and invalid geometry params raise clear errors."""
+    word = _make_padded_word((100, 64), (20, 10, 80, 54))
+
+    with pytest.raises(ValueError, match="at least one"):
+        layout_words([])
+
+    with pytest.raises(TypeError, match="sequence"):
+        layout_words(word)  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError, match="margin"):
+        layout_words([word], max_width=80, margin=40)
+
+    with pytest.raises(ValueError, match="word_spacing"):
+        layout_words([word], word_spacing=-5)
+
+    with pytest.raises(ValueError, match="line_spacing"):
+        layout_words([word], line_spacing=-1)
+
+    with pytest.raises(ValueError, match="max_width"):
+        layout_words([word], max_width=0)
+

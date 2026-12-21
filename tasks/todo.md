@@ -172,13 +172,13 @@ Source spec: [docs/PRD.md](../docs/PRD.md)
 **Description:** Add `layout_words` to `layout.py` to arrange trimmed, normalized word images onto a clean white RGB canvas with configurable `max_width`, `word_spacing`, `line_spacing`, and `margin`.
 
 **Acceptance criteria:**
-- [ ] `layout_words` wraps words onto new lines whenever adding the next word exceeds `max_width - 2 * margin`, producing a white RGB `PIL.Image.Image`.
-- [ ] Handles edge cases cleanly: empty word list (raises `ValueError`), single word, and a single word wider than `max_width` (places on its own line without infinite loop).
-- [ ] Unit tests assert exact line wrapping counts, canvas dimensions, and pure white background pixels outside ink regions.
+- [x] `layout_words` wraps words onto new lines whenever adding the next word exceeds `max_width - 2 * margin`, producing a white RGB `PIL.Image.Image`.
+- [x] Handles edge cases cleanly: empty word list (raises `ValueError`), single word, and a single word wider than `max_width` (places on its own line without infinite loop).
+- [x] Unit tests assert exact line wrapping counts, canvas dimensions, and pure white background pixels outside ink regions.
 
 **Verification:**
-- [ ] Tests pass: `uv run pytest tests/test_layout.py -v`
-- [ ] Manual check: Confirm multi-line output height increases proportionally with line count and `line_spacing`.
+- [x] Tests pass: `uv run pytest tests/test_layout.py -v`
+- [x] Manual check: Confirm multi-line output height increases proportionally with line count and `line_spacing`.
 
 **Dependencies:** Task 6
 
@@ -191,8 +191,8 @@ Source spec: [docs/PRD.md](../docs/PRD.md)
 ---
 
 ## Checkpoint: Stage 3 Layout (After Tasks 6–7)
-- [ ] `uv run pytest tests/test_preprocess.py tests/test_crop.py tests/test_layout.py -v` passes
-- [ ] All CPU CV and layout stages have clean, deterministic tests
+- [x] `uv run pytest tests/test_preprocess.py tests/test_crop.py tests/test_layout.py -v` passes
+- [x] All CPU CV and layout stages have clean, deterministic tests
 - [ ] Review with human before proceeding
 
 ---
