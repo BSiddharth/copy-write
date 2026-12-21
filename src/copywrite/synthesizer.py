@@ -1,16 +1,28 @@
-"""Stage 2 synthesizer configuration, input validation, and lazy GPU checks.
+"""Stage 2 standalone DiffusionPen synthesizer wrapper, config, and validation.
 
 All heavy ML/GPU dependencies (``torch``, ``diffusers``, ``transformers``,
-``huggingface_hub``) are kept out of top-level imports so ``copywrite`` stays
-importable and testable on CPU-only machines.
+``huggingface_hub``) are imported lazily inside runtime methods so ``copywrite``
+stays importable and testable on CPU-only machines.
+
+Upstream architecture and checkpoint references:
+- https://github.com/koninik/DiffusionPen/blob/main/train.py
+- https://github.com/koninik/DiffusionPen/blob/main/unet.py
+- https://github.com/koninik/DiffusionPen/blob/main/feature_extractor.py
+- https://huggingface.co/konnik/DiffusionPen
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+import importlib
 import importlib.util
 import math
+import os
 from pathlib import Path
+import sys
+from types import SimpleNamespace
+from typing import Any
 
+import numpy as np
 from PIL import Image
 
 EXPECTED_STYLE_CROP_COUNT: int = 5
@@ -19,8 +31,14 @@ DEFAULT_NUM_STEPS: int = 50
 DEFAULT_SEED: int = 42
 DEFAULT_DEVICE: str = "cuda"
 DIFFUSIONPEN_HF_REPO: str = "konnik/DiffusionPen"
+DIFFUSIONPEN_EMA_CKPT_FILENAME: str = "diffusionpen_iam_model_path/models/ema_ckpt.pt"
+DIFFUSIONPEN_STYLE_CKPT_FILENAME: str = "style_models/iam_style_diffusionpen.pth"
 SD15_HF_REPO: str = "stable-diffusion-v1-5/stable-diffusion-v1-5"
 CANINE_HF_REPO: str = "google/canine-c"
+CANINE_MAX_LENGTH: int = 40
+VAE_SCALING_FACTOR: float = 0.18215
+IAM_STYLE_CLASSES: int = 339
+IAM_VOCAB_SIZE: int = 79
 REQUIRED_GPU_PACKAGES: tuple[str, ...] = (
     "torch",
     "torchvision",
@@ -28,19 +46,30 @@ REQUIRED_GPU_PACKAGES: tuple[str, ...] = (
     "transformers",
     "huggingface_hub",
     "timm",
+    "einops",
 )
+
+_UNSET: Any = object()
 
 __all__ = [
     "CANINE_HF_REPO",
+    "CANINE_MAX_LENGTH",
     "DEFAULT_DEVICE",
     "DEFAULT_NUM_STEPS",
     "DEFAULT_SEED",
+    "DIFFUSIONPEN_EMA_CKPT_FILENAME",
     "DIFFUSIONPEN_HF_REPO",
+    "DIFFUSIONPEN_STYLE_CKPT_FILENAME",
+    "DiffusionPenModels",
+    "DiffusionPenSynthesizer",
     "EXPECTED_STYLE_CROP_COUNT",
     "EXPECTED_STYLE_CROP_SIZE",
+    "IAM_STYLE_CLASSES",
+    "IAM_VOCAB_SIZE",
     "REQUIRED_GPU_PACKAGES",
     "SD15_HF_REPO",
     "SynthesisConfig",
+    "VAE_SCALING_FACTOR",
     "check_gpu_dependencies",
     "require_gpu_dependencies",
     "tokenize_goal_text",
@@ -250,3 +279,389 @@ def require_gpu_dependencies(
             f"Missing GPU synthesis dependencies: {missing_str}. "
             'Install them in your Colab/GPU runtime with: pip install -e ".[colab]"'
         )
+
+
+@dataclass
+class DiffusionPenModels:
+    """Container for lazily loaded DiffusionPen inference components."""
+
+    unet: Any
+    style_encoder: Any
+    vae: Any
+    scheduler: Any
+    tokenizer: Any
+    text_encoder: Any
+    torch_module: Any
+
+
+def _unwrap_state_dict(raw: Any) -> dict[str, Any]:
+    """Extract a raw mapping from a checkpoint object (supports nested 'state_dict')."""
+    if isinstance(raw, Mapping) and "state_dict" in raw and isinstance(
+        raw["state_dict"], Mapping
+    ):
+        return dict(raw["state_dict"])
+    if not isinstance(raw, Mapping):
+        raise ValueError(
+            f"Expected checkpoint state dict mapping, got {type(raw).__name__}."
+        )
+    return dict(raw)
+
+
+def _normalize_unet_state_dict(
+    raw_state_dict: Mapping[str, Any],
+    target_keys: set[str],
+) -> dict[str, Any]:
+    """Strip DataParallel ``module.`` prefixes so upstream checkpoints load on single GPU/CPU.
+
+    Upstream ``train.py`` wraps both ``UNetModel`` and ``CanineModel`` in
+    ``nn.DataParallel`` before saving ``ema_ckpt.pt``.
+    """
+    normalized: dict[str, Any] = {}
+    for key, value in raw_state_dict.items():
+        if key in target_keys:
+            normalized[key] = value
+            continue
+        candidate = key[7:] if key.startswith("module.") else key
+        if candidate in target_keys:
+            normalized[candidate] = value
+            continue
+        nested = candidate.replace("text_encoder.module.", "text_encoder.", 1)
+        normalized[nested] = value
+    return normalized
+
+
+def _filter_style_state_dict(
+    raw_state_dict: Mapping[str, Any],
+    model_state_dict: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Match backbone weights from ``iam_style_diffusionpen.pth`` into ``ImageEncoder``.
+
+    Drops classifier-head parameters that do not exist when ``num_classes=0``
+    (matching upstream ``train.py`` lines 730-733).
+    """
+    updated = dict(model_state_dict)
+    matched = 0
+    for key, value in raw_state_dict.items():
+        clean_key = key[7:] if key.startswith("module.") else key
+        if clean_key in updated:
+            target = updated[clean_key]
+            if getattr(target, "shape", None) == getattr(value, "shape", None):
+                updated[clean_key] = value
+                matched += 1
+    if matched == 0:
+        raise ValueError(
+            "No compatible style encoder weights matched ImageEncoder state dict."
+        )
+    return updated
+
+
+def _import_diffusionpen_runtime(repo_dir: Path) -> dict[str, Any]:
+    """Lazily import GPU frameworks and upstream DiffusionPen modules (bypassing train.py)."""
+    repo_str = str(repo_dir.resolve())
+    if repo_str not in sys.path:
+        sys.path.insert(0, repo_str)
+
+    torch_mod = importlib.import_module("torch")
+    diffusers_mod = importlib.import_module("diffusers")
+    transformers_mod = importlib.import_module("transformers")
+    hf_hub_mod = importlib.import_module("huggingface_hub")
+    unet_mod = importlib.import_module("unet")
+    feat_mod = importlib.import_module("feature_extractor")
+
+    return {
+        "torch": torch_mod,
+        "AutoencoderKL": diffusers_mod.AutoencoderKL,
+        "DDIMScheduler": diffusers_mod.DDIMScheduler,
+        "CanineTokenizer": transformers_mod.CanineTokenizer,
+        "CanineModel": transformers_mod.CanineModel,
+        "hf_hub_download": hf_hub_mod.hf_hub_download,
+        "UNetModel": unet_mod.UNetModel,
+        "ImageEncoder": feat_mod.ImageEncoder,
+    }
+
+
+class DiffusionPenSynthesizer:
+    """Standalone DiffusionPen inference engine that bypasses upstream ``train.py``.
+
+    Loads ``UNetModel``, ``ImageEncoder`` (MobileNetV2), Stable Diffusion v1.5
+    ``AutoencoderKL`` + ``DDIMScheduler``, and ``google/canine-c`` directly from
+    public Hugging Face repos without downloading the raw IAM dataset.
+    """
+
+    def __init__(
+        self,
+        config: SynthesisConfig | None = None,
+        *,
+        models: DiffusionPenModels | None = None,
+    ) -> None:
+        self.config = config if config is not None else SynthesisConfig()
+        self._models: DiffusionPenModels | None = models
+
+    @property
+    def is_loaded(self) -> bool:
+        """Return True when DiffusionPen inference models are initialized in memory."""
+        return self._models is not None
+
+    def load_models(self, *, force_reload: bool = False) -> DiffusionPenModels:
+        """Download and initialize DiffusionPen checkpoints without invoking ``train.py``.
+
+        Uses optional ``HF_TOKEN`` from the environment when present and treats
+        its absence as non-fatal because all V1 Hugging Face repos are public.
+        """
+        if self._models is not None and not force_reload:
+            return self._models
+
+        require_gpu_dependencies()
+        repo_dir = self.config.diffusionpen_repo_dir
+        if repo_dir is None:
+            raise ValueError(
+                "SynthesisConfig.diffusionpen_repo_dir must point to a cloned "
+                "koninik/DiffusionPen directory before calling load_models()."
+            )
+        missing_files = [
+            name
+            for name in ("unet.py", "feature_extractor.py")
+            if not (repo_dir / name).is_file()
+        ]
+        if missing_files:
+            raise FileNotFoundError(
+                f"DiffusionPen repo directory '{repo_dir}' is missing required file(s): "
+                f"{', '.join(missing_files)}."
+            )
+
+        runtime = _import_diffusionpen_runtime(repo_dir)
+        torch_mod = runtime["torch"]
+        device = self.config.device
+        hf_token = os.environ.get("HF_TOKEN") or None
+
+        ema_ckpt_path = runtime["hf_hub_download"](
+            repo_id=self.config.hf_repo_id,
+            filename=DIFFUSIONPEN_EMA_CKPT_FILENAME,
+            token=hf_token,
+        )
+        style_ckpt_path = runtime["hf_hub_download"](
+            repo_id=self.config.hf_repo_id,
+            filename=DIFFUSIONPEN_STYLE_CKPT_FILENAME,
+            token=hf_token,
+        )
+
+        tokenizer = runtime["CanineTokenizer"].from_pretrained(
+            self.config.text_encoder_repo_id,
+            token=hf_token,
+        )
+        text_encoder = runtime["CanineModel"].from_pretrained(
+            self.config.text_encoder_repo_id,
+            token=hf_token,
+        )
+        text_encoder = text_encoder.to(device).eval()
+        text_encoder.requires_grad_(False)
+
+        # Exact IAM UNetModel architecture from koninik/DiffusionPen/train.py
+        unet_args = SimpleNamespace(interpolation=False, mix_rate=None)
+        unet = runtime["UNetModel"](
+            image_size=(
+                self.config.style_crop_size[1],
+                self.config.style_crop_size[0],
+            ),
+            in_channels=4,
+            model_channels=320,
+            out_channels=4,
+            num_res_blocks=1,
+            attention_resolutions=(1, 1),
+            channel_mult=(1, 1),
+            num_heads=4,
+            num_classes=IAM_STYLE_CLASSES,
+            context_dim=320,
+            vocab_size=IAM_VOCAB_SIZE,
+            text_encoder=text_encoder,
+            args=unet_args,
+        )
+        raw_unet_ckpt = _unwrap_state_dict(
+            torch_mod.load(ema_ckpt_path, map_location=device)
+        )
+        unet_state = _normalize_unet_state_dict(
+            raw_unet_ckpt, set(unet.state_dict().keys())
+        )
+        unet.load_state_dict(unet_state, strict=True)
+        unet = unet.to(device).eval()
+        unet.requires_grad_(False)
+
+        vae = runtime["AutoencoderKL"].from_pretrained(
+            self.config.vae_repo_id,
+            subfolder="vae",
+            token=hf_token,
+        )
+        vae = vae.to(device).eval()
+        vae.requires_grad_(False)
+
+        scheduler = runtime["DDIMScheduler"].from_pretrained(
+            self.config.vae_repo_id,
+            subfolder="scheduler",
+            token=hf_token,
+        )
+
+        style_encoder = runtime["ImageEncoder"](
+            model_name="mobilenetv2_100",
+            num_classes=0,
+            pretrained=False,
+            trainable=False,
+        )
+        raw_style_ckpt = _unwrap_state_dict(
+            torch_mod.load(style_ckpt_path, map_location=device)
+        )
+        filtered_style_state = _filter_style_state_dict(
+            raw_style_ckpt, style_encoder.state_dict()
+        )
+        style_encoder.load_state_dict(filtered_style_state)
+        style_encoder = style_encoder.to(device).eval()
+        style_encoder.requires_grad_(False)
+
+        self._models = DiffusionPenModels(
+            unet=unet,
+            style_encoder=style_encoder,
+            vae=vae,
+            scheduler=scheduler,
+            tokenizer=tokenizer,
+            text_encoder=text_encoder,
+            torch_module=torch_mod,
+        )
+        return self._models
+
+    def _crops_to_style_tensor(
+        self, crops: Sequence[Image.Image], torch_module: Any
+    ) -> Any:
+        """Convert validated 256×64 RGB crops to a ``(5, 3, 64, 256)`` tensor in ``[-1, 1]``."""
+        arrays = [
+            (np.asarray(crop, dtype=np.float32) / 255.0 - 0.5) / 0.5
+            for crop in crops
+        ]
+        # Stack to (N, H, W, C) then transpose to (N, C, H, W)
+        batch = np.ascontiguousarray(np.stack(arrays, axis=0).transpose(0, 3, 1, 2))
+        return torch_module.from_numpy(batch).to(self.config.device)
+
+    @staticmethod
+    def _decode_latent_to_pil(latent: Any, vae: Any) -> Image.Image:
+        """Decode a single ``(1, 4, 8, 32)`` VAE latent tensor into an RGB PIL image."""
+        scaled = (1.0 / VAE_SCALING_FACTOR) * latent
+        decoded = vae.decode(scaled).sample
+        pixels = (decoded / 2.0 + 0.5).clamp(0.0, 1.0)
+        arr = (
+            pixels.detach()
+            .cpu()
+            .float()
+            .permute(0, 2, 3, 1)
+            .numpy()[0]
+        )
+        uint8_img = np.clip(np.round(arr * 255.0), 0, 255).astype(np.uint8)
+        return Image.fromarray(uint8_img, mode="RGB")
+
+    def encode_style(self, style_crops: Sequence[Image.Image]) -> Any:
+        """Encode 5 validated style crops once into MobileNetV2 style features."""
+        crops = validate_style_crops(
+            style_crops,
+            expected_count=self.config.style_crop_count,
+            expected_size=self.config.style_crop_size,
+        )
+        models = self._models if self._models is not None else self.load_models()
+        torch_mod = models.torch_module
+        with torch_mod.no_grad():
+            style_tensor = self._crops_to_style_tensor(crops, torch_mod)
+            return models.style_encoder(style_tensor).to(self.config.device)
+
+    def synthesize_words(
+        self,
+        goal_text: str,
+        style_crops: Sequence[Image.Image],
+        *,
+        num_steps: int | None = None,
+        seed: int | None = _UNSET,
+        writer_label: int | None = _UNSET,
+    ) -> list[Image.Image]:
+        """Generate one ``256×64`` RGB word image per word in ``goal_text``.
+
+        Encodes ``style_crops`` once, then runs DDIM denoising for each word
+        conditioned on CANINE character embeddings, extracted style features,
+        and optional ``writer_label`` (``None`` or IAM class integer).
+        """
+        words = tokenize_goal_text(goal_text)
+        crops = validate_style_crops(
+            style_crops,
+            expected_count=self.config.style_crop_count,
+            expected_size=self.config.style_crop_size,
+        )
+
+        steps = (
+            self.config.num_steps
+            if num_steps is None
+            else _validate_positive_int(num_steps, "num_steps")
+        )
+        effective_seed = self.config.seed if seed is _UNSET else seed
+        if effective_seed is not None:
+            effective_seed = _validate_non_negative_int(effective_seed, "seed")
+        effective_label = (
+            self.config.writer_label if writer_label is _UNSET else writer_label
+        )
+        if effective_label is not None:
+            effective_label = _validate_non_negative_int(
+                effective_label, "writer_label"
+            )
+
+        models = self._models if self._models is not None else self.load_models()
+        torch_mod = models.torch_module
+        device = self.config.device
+        crop_w, crop_h = self.config.style_crop_size
+        latent_shape = (1, 4, crop_h // 8, crop_w // 8)
+
+        generated: list[Image.Image] = []
+        with torch_mod.no_grad():
+            style_tensor = self._crops_to_style_tensor(crops, torch_mod)
+            style_features = models.style_encoder(style_tensor).to(device)
+            labels_tensor = (
+                None
+                if effective_label is None
+                else torch_mod.tensor(
+                    [effective_label], dtype=torch_mod.long, device=device
+                )
+            )
+
+            for word_idx, word in enumerate(words):
+                text_features = models.tokenizer(
+                    [word],
+                    padding="max_length",
+                    truncation=True,
+                    return_tensors="pt",
+                    max_length=CANINE_MAX_LENGTH,
+                ).to(device)
+
+                generator = None
+                if effective_seed is not None:
+                    generator = torch_mod.Generator().manual_seed(
+                        effective_seed + word_idx
+                    )
+                latents = torch_mod.randn(latent_shape, generator=generator).to(device)
+
+                models.scheduler.set_timesteps(steps)
+                for timestep in models.scheduler.timesteps:
+                    t_item = (
+                        int(timestep.item())
+                        if hasattr(timestep, "item")
+                        else int(timestep)
+                    )
+                    t_tensor = torch_mod.full(
+                        (1,), t_item, dtype=torch_mod.long, device=device
+                    )
+                    noise_pred = models.unet(
+                        latents,
+                        timesteps=t_tensor,
+                        context=text_features,
+                        y=labels_tensor,
+                        style_extractor=style_features,
+                    )
+                    latents = models.scheduler.step(
+                        noise_pred, timestep, latents
+                    ).prev_sample
+
+                generated.append(self._decode_latent_to_pil(latents, models.vae))
+
+        return generated
+

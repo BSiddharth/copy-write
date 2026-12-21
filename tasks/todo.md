@@ -227,13 +227,13 @@ Source spec: [docs/PRD.md](../docs/PRD.md)
 **Description:** Complete `DiffusionPenSynthesizer` in `synthesizer.py` to bypass upstream `train.py` by directly loading `UNetModel`, `ImageEncoder`, `AutoencoderKL`, `DDIMScheduler`, and `CanineTokenizer`/`CanineModel` from Hugging Face (`konnik/DiffusionPen`, `stable-diffusion-v1-5/stable-diffusion-v1-5`, `google/canine-c`), encoding the 5 style crops, and generating word images deterministically with `seed` and `writer_label`.
 
 **Acceptance criteria:**
-- [ ] `load_models` downloads/loads checkpoints via `huggingface_hub` / `diffusers` / `transformers` without requiring `HF_TOKEN` (optional token is non-fatal if absent) and without invoking `train.py`.
-- [ ] `synthesize_words(goal_text, style_crops)` encodes the 5 `256×64` style crops once, runs DDIM sampling for each word in `goal_text` using `num_steps`, `seed`, and `writer_label` (`None` or `int`), and returns `list[PIL.Image.Image]`.
-- [ ] Unit tests with mocked model components verify word loop, deterministic seeding call, and `writer_label=None` vs `writer_label=0` forwarding on CPU.
+- [x] `load_models` downloads/loads checkpoints via `huggingface_hub` / `diffusers` / `transformers` without requiring `HF_TOKEN` (optional token is non-fatal if absent) and without invoking `train.py`.
+- [x] `synthesize_words(goal_text, style_crops)` encodes the 5 `256×64` style crops once, runs DDIM sampling for each word in `goal_text` using `num_steps`, `seed`, and `writer_label` (`None` or `int`), and returns `list[PIL.Image.Image]`.
+- [x] Unit tests with mocked model components verify word loop, deterministic seeding call, and `writer_label=None` vs `writer_label=0` forwarding on CPU.
 
 **Verification:**
-- [ ] Tests pass: `uv run pytest tests/test_synthesizer.py -v`
-- [ ] Manual check: Confirm no hardcoded local paths (e.g., `D:\...`) exist in `synthesizer.py`.
+- [x] Tests pass: `uv run pytest tests/test_synthesizer.py -v`
+- [x] Manual check: Confirm no hardcoded local paths (e.g., `D:\...`) exist in `synthesizer.py`.
 
 **Dependencies:** Task 8
 
