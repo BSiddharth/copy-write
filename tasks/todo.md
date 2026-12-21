@@ -149,13 +149,13 @@ Source spec: [docs/PRD.md](../docs/PRD.md)
 **Description:** Create Stage 3 word-cleanup helpers in `layout.py` to crop excess white borders around synthesized word images and scale words to a consistent height while preserving aspect ratio.
 
 **Acceptance criteria:**
-- [ ] `trim_whitespace` strips surrounding white padding from a word `PIL.Image.Image` (with configurable threshold and small inner padding) and handles all-white images safely without crashing.
-- [ ] `normalize_word_height` scales a trimmed word image to `target_height` preserving aspect ratio with high-quality resampling.
-- [ ] Unit tests cover normal words, tight crops, extra-wide padding, and blank-image edge cases.
+- [x] `trim_whitespace` strips surrounding white padding from a word `PIL.Image.Image` (with configurable threshold and small inner padding) and handles all-white images safely without crashing.
+- [x] `normalize_word_height` scales a trimmed word image to `target_height` preserving aspect ratio with high-quality resampling.
+- [x] Unit tests cover normal words, tight crops, extra-wide padding, and blank-image edge cases.
 
 **Verification:**
-- [ ] Tests pass: `uv run pytest tests/test_layout.py -v`
-- [ ] Manual check: Confirm aspect ratio is preserved within 1px rounding across varying input dimensions.
+- [x] Tests pass: `uv run pytest tests/test_layout.py -v`
+- [x] Manual check: Confirm aspect ratio is preserved within 1px rounding across varying input dimensions.
 
 **Dependencies:** Task 1
 

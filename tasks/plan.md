@@ -66,7 +66,7 @@ Detailed acceptance criteria, verification commands, dependencies, and file scop
 - [x] Synthetic lined-paper photo produces 5 normalized `256×64` RGB word crops
 
 ### Phase 3: Stage 3 — Layout & Stitching (FR-4)
-- [ ] Task 6: Implement word trimming and height normalization
+- [x] Task 6: Implement word trimming and height normalization
 - [ ] Task 7: Implement multi-line word wrapping canvas
 
 ### Checkpoint: Stage 3 Layout (After Tasks 6–7)
